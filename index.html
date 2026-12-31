@@ -229,7 +229,7 @@
         let slotPositions = [];
         let confettiParticles = [];
         let synth = null;
-        let lastOutcome = 'normal'; // 'jackpot' | 'normal' | 'penalty'
+        let dealerReaction = 'smirk'; // 結果へのおじいちゃんの反応（DEALER_ACTS のキー。dealerReactionFor で決める）
         let isSpecialShuffle = false; // 必殺シャッフル中か（ディーラーの表情に使う）
 
         // アイテム状態
@@ -660,10 +660,24 @@
             shuffle:  { clip: 'Deal',  speed: 3.0, loop: [0.4, 1.6], face: { grin: 1 } },
             special:  { clip: 'Deal',  speed: 3.6, loop: [0.4, 1.6], face: { crazed: 1 } },
             picking:  { clip: 'Tease', speed: 1.0, loop: [0.85, 2.55], face: { mocking: 1 } },
-            jackpot:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], face: { happy: 1, lensFlash: 1, blush: 1 } },
-            normal:   { clip: 'Talk',  speed: 1.3, loop: [1.0, 2.0], face: { happy: 1 } },
-            penalty:  { clip: 'Idle',  speed: 1.0, face: { despair: 1, gloom: 1 } }
+            // 結果への反応はプレイヤーと逆：お年玉をたくさん取られるほど辛そうに、マイナス袋なら喜ぶ
+            // slump は肩の落とし具合（0〜1）、shake は首を横にふる大きさ、hop は座ったまま跳ねる高さ
+            despair:  { clip: 'Idle',  speed: 1.0, slump: 1, shake: 0.26, face: { despair: 1, gloom: 1 } },
+            shock:    { clip: 'Idle',  speed: 1.0, slump: 0.7, shake: 0.12, face: { despair: 1 } },
+            sad:      { clip: 'Idle',  speed: 1.0, slump: 0.4, face: { sad: 1 } },
+            smirk:    { clip: 'Idle',  speed: 1.0, face: { grin: 1 } },
+            glad:     { clip: 'Talk',  speed: 1.3, loop: [1.0, 2.0], hop: 0.08, face: { happy: 1 } },
+            overjoy:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], hop: 0.25, face: { happy: 1, lensFlash: 1, blush: 1 } }
         };
+        // 引かれた金額 → 反応（「2ばい」で増えた金額もそのまま判定する）
+        function dealerReactionFor(amount) {
+            if (amount >= 10000) return 'despair';
+            if (amount >= 5000) return 'shock';
+            if (amount >= 1000) return 'sad';
+            if (amount >= 0) return 'smirk';      // 安く済んでにんまり
+            if (amount > -2000) return 'glad';
+            return 'overjoy';
+        }
         // 途中の値だとまだらに見えるモーフは 0 / 1 で切り替える
         const SNAP_MORPHS = new Set(['despair', 'gloom', 'blush', 'lensFlash', 'crazed']);
 
@@ -775,7 +789,7 @@
             if (gamePhase === 'showing') return 'showing';
             if (gamePhase === 'shuffling') return isSpecialShuffle ? 'special' : 'shuffle';
             if (gamePhase === 'picking') return 'picking';
-            if (gamePhase === 'revealed') return lastOutcome;
+            if (gamePhase === 'revealed') return dealerReaction;
             return 'idle';
         }
 
@@ -800,10 +814,9 @@
             if (act.loop && next.time >= act.loop[1]) next.time -= act.loop[1] - act.loop[0];
             Object.values(dealer.bones).forEach(b => b.base.copy(b.bone.quaternion));
 
-            // マイナス袋：肩を落として首を横にふる
-            const isPenalty = actName === 'penalty';
-            dealer.slump += ((isPenalty ? 1 : 0) - dealer.slump) * 0.12;
-            dealer.shake += ((isPenalty ? Math.sin(t * 7) * 0.26 : 0) - dealer.shake) * 0.2;
+            // お年玉を取られたとき：金額に応じて肩を落とし、首を横にふる
+            dealer.slump += ((act.slump || 0) - dealer.slump) * 0.12;
+            dealer.shake += (Math.sin(t * 7) * (act.shake || 0) - dealer.shake) * 0.2;
             if (dealer.slump > 0.001) {
                 addBoneRotation('spine_01', dealer.slump * 0.12, 0, 0);
                 addBoneRotation('spine_02', dealer.slump * 0.12, 0, 0);
@@ -1388,7 +1401,7 @@
             const amount = pickedMesh.userData.amount;
             const isJackpot = pickedMesh.userData.isJackpot;
             const isPenalty = amount < 0;
-            lastOutcome = isPenalty ? 'penalty' : (isJackpot ? 'jackpot' : 'normal');
+            dealerReaction = dealerReactionFor(amount);
 
             // 選んだ袋は手前に出して大きく見せ、残りは小さく下げる（奥のおじいちゃんの全身が見えるように）
             envelopes.forEach(mesh => {
@@ -1571,21 +1584,19 @@
                 grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.12;
             } else if (gamePhase === 'revealed') {
                 // 結果に応じたおじいちゃんのリアクション（座布団に座ったまま、はねるときだけ浮かせる）
-                if (lastOutcome === 'jackpot') {
-                    // 大あたり：座ったまま跳ねて万歳！
-                    grandpaGroup.position.y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 11)) * 0.25;
+                const act = DEALER_ACTS[dealerReaction];
+                if (dealerReaction === 'overjoy') {
+                    // 座ったまま跳ねて万歳！
+                    grandpaGroup.position.y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 11)) * act.hop;
                     grandpaGroup.rotation.y += (Math.sin(t * 5.5) * 0.14 - grandpaGroup.rotation.y) * 0.15;
                     grandpaGroup.rotation.z += (Math.sin(t * 11) * 0.03 - grandpaGroup.rotation.z) * 0.15;
-                } else if (lastOutcome === 'penalty') {
-                    // マイナス：ガックリ（沈みこみは updateDealer の骨の動きで見せる）
-                    grandpaGroup.position.y += (DEALER_SEAT_Y - grandpaGroup.position.y) * 0.3;
-                    grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.12;
-                    grandpaGroup.rotation.z += (Math.sin(t * 12) * 0.03 - grandpaGroup.rotation.z) * 0.15;
                 } else {
-                    // ふつう：軽快にリズムをとる
-                    grandpaGroup.position.y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 8)) * 0.08;
+                    // 喜ぶときは軽快に弾み、それ以外は静かに座る（沈みこみは updateDealer の骨の動きで見せる）
+                    const y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 8)) * (act.hop || 0);
+                    const tremble = dealerReaction === 'despair' ? Math.sin(t * 12) * 0.03 : 0;
+                    grandpaGroup.position.y += (y - grandpaGroup.position.y) * 0.3;
                     grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.15;
-                    grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.15;
+                    grandpaGroup.rotation.z += (tremble - grandpaGroup.rotation.z) * 0.15;
                 }
             } else {
                 // 待機・チラ見せ時は静かに座る（体の動きはクリップ側）
