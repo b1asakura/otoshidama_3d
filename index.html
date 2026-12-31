@@ -137,16 +137,30 @@
 
     <!-- UIオーバーレイ -->
     <div id="ui-layer">
-        <!-- 上部ヘッダー（スコア・ラウンド） -->
+        <!-- 上部ヘッダー（スコア・ラウンド・BGM） -->
         <div class="flex items-center justify-between w-full max-w-4xl mx-auto gap-3">
             <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
                 <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">ROUND</span>
                 <span class="text-lg sm:text-2xl font-black tracking-tight"><span id="round-display">1</span><span class="text-xs sm:text-sm text-white/50 ml-1">/ 10</span></span>
             </div>
-            <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
-                <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">TOTAL</span>
-                <span class="text-xl sm:text-3xl font-black tracking-tight gold-text"><span id="score-display">0</span></span>
-                <span class="text-xs sm:text-sm text-white/70 font-bold">円</span>
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
+                    <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">TOTAL</span>
+                    <span class="text-xl sm:text-3xl font-black tracking-tight gold-text"><span id="score-display">0</span></span>
+                    <span class="text-xs sm:text-sm text-white/70 font-bold">円</span>
+                </div>
+                <button id="bgm-toggle-btn" type="button" aria-label="BGMのオン・オフ" title="BGM オン / オフ" class="interactive hud-pill rounded-full w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-yellow-200 hover:bg-yellow-400/20 transition cursor-pointer">
+                    <svg id="bgm-icon-on" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                    </svg>
+                    <svg id="bgm-icon-off" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 hidden opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <line x1="23" y1="9" x2="17" y2="15"></line>
+                        <line x1="17" y1="9" x2="23" y2="15"></line>
+                    </svg>
+                </button>
             </div>
         </div>
 
@@ -196,6 +210,9 @@
         </div>
     </div>
 
+    <!-- BGM -->
+    <audio id="bgm-audio" src="bgm.m4a" loop preload="auto"></audio>
+
     <script>
         // ==========================================
         // 1. ゲーム定数・状態管理
@@ -240,6 +257,10 @@
         const itemDoubleBtn = document.getElementById('item-double-btn');
         const peekCountEl = document.getElementById('peek-count');
         const doubleCountEl = document.getElementById('double-count');
+        const bgmAudio = document.getElementById('bgm-audio');
+        const bgmToggleBtn = document.getElementById('bgm-toggle-btn');
+        const bgmIconOn = document.getElementById('bgm-icon-on');
+        const bgmIconOff = document.getElementById('bgm-icon-off');
 
         const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
         const shuffle = (arr) => {
@@ -252,8 +273,82 @@
         };
 
         // ==========================================
-        // 2. サウンド (Tone.js)
+        // 2. サウンド (Tone.js 効果音 + BGM)
         // ==========================================
+        const BGM_VOLUME = 0.42;
+        let bgmMuted = false;
+        let bgmStarted = false;
+        let bgmFadeRaf = null;
+
+        function updateBgmUI() {
+            bgmIconOn.classList.toggle('hidden', bgmMuted);
+            bgmIconOff.classList.toggle('hidden', !bgmMuted);
+            bgmToggleBtn.setAttribute('aria-pressed', String(!bgmMuted));
+        }
+
+        function fadeBgmVolume(target, durationMs) {
+            if (!bgmAudio) return;
+            if (bgmFadeRaf) cancelAnimationFrame(bgmFadeRaf);
+            const startVol = bgmAudio.volume;
+            const startTime = performance.now();
+            function step(now) {
+                const p = Math.min(1, (now - startTime) / durationMs);
+                bgmAudio.volume = startVol + (target - startVol) * p;
+                if (p < 1) {
+                    bgmFadeRaf = requestAnimationFrame(step);
+                } else {
+                    bgmFadeRaf = null;
+                    if (target === 0 && bgmMuted) bgmAudio.pause();
+                }
+            }
+            bgmFadeRaf = requestAnimationFrame(step);
+        }
+
+        function startBgm() {
+            if (!bgmAudio) return;
+            bgmStarted = true;
+            if (bgmMuted) return;
+            if (bgmAudio.paused) {
+                bgmAudio.volume = 0;
+                const p = bgmAudio.play();
+                if (p && p.then) {
+                    p.then(() => {
+                        if (!bgmMuted) fadeBgmVolume(BGM_VOLUME, 1200);
+                    }).catch(() => {});
+                } else {
+                    fadeBgmVolume(BGM_VOLUME, 1200);
+                }
+            }
+        }
+
+        bgmToggleBtn.addEventListener('click', () => {
+            bgmMuted = !bgmMuted;
+            updateBgmUI();
+            if (bgmMuted) {
+                fadeBgmVolume(0, 250);
+            } else {
+                bgmStarted = true;
+                if (bgmAudio.paused) {
+                    bgmAudio.volume = 0;
+                    bgmAudio.play().then(() => {
+                        if (!bgmMuted) fadeBgmVolume(BGM_VOLUME, 400);
+                    }).catch(() => {});
+                } else {
+                    fadeBgmVolume(BGM_VOLUME, 400);
+                }
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (!bgmAudio || !bgmStarted) return;
+            if (document.hidden) {
+                bgmAudio.pause();
+            } else if (!bgmMuted) {
+                bgmAudio.volume = BGM_VOLUME;
+                bgmAudio.play().catch(() => {});
+            }
+        });
+
         function initSound() {
             if (!synth && window.Tone) {
                 try {
@@ -262,6 +357,7 @@
                     synth.volume.value = -8;
                 } catch (e) {}
             }
+            startBgm();
         }
         function playFlipSound() {
             if (!synth) return;
