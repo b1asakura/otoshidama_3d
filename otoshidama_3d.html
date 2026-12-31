@@ -8,6 +8,10 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Three.js -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- GLTFLoader (three.js r128 と同じ版) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <!-- ディーラーの3Dモデル (トメ吉ジイさん) -->
+    <script src="tomekichi_model.js"></script>
     <!-- Tone.js (効果音) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     <!-- Google Fonts: Cinzel (英数字) & Shippori Mincho (和モダン・日本語) -->
@@ -204,6 +208,7 @@
         let confettiParticles = [];
         let synth = null;
         let lastOutcome = 'normal'; // 'jackpot' | 'normal' | 'penalty'
+        let isSpecialShuffle = false; // 必殺シャッフル中か（ディーラーの表情に使う）
 
         // アイテム状態
         let peekUses = 2;
@@ -345,59 +350,187 @@
         tableRim.position.y = -2.15;
         scene.add(tableRim);
 
-        // --- 3Dのおじいちゃん（ポーカーディーラー風） ---
+        // --- ディーラー（トメ吉ジイさん / tomekichi_model.js） ---
+        const DEALER_SCALE = 5;      // モデルは 1m = 1単位・身長約1.64
+        const DEALER_FEET_Y = -5.15; // 足元の高さ。ももから下はテーブルの下に隠れ、顔と胸が札の上に出る
         const grandpaGroup = new THREE.Group();
         grandpaGroup.position.set(0, 0.2, -3.6);
         scene.add(grandpaGroup);
 
-        // 体（赤いちゃんちゃんこ＋着物）
-        const bodyGeo = new THREE.CylinderGeometry(1.1, 1.5, 2.8, 16);
-        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
-        const body = new THREE.Mesh(bodyGeo, bodyMat);
-        body.position.y = -0.8;
-        grandpaGroup.add(body);
+        // 場面ごとの動き（モデル内蔵のクリップ）と表情（モーフ）
+        // loop は繰り返す区間（秒）。手を上げ下ろしする前後を除き、構えたまま動き続けるようにする
+        const DEALER_ACTS = {
+            idle:     { clip: 'Idle',  speed: 1.0, face: {} },
+            showing:  { clip: 'Deal',  speed: 1.3, loop: [0.4, 1.6], face: { grin: 1 } },
+            shuffle:  { clip: 'Deal',  speed: 3.0, loop: [0.4, 1.6], face: { grin: 1 } },
+            special:  { clip: 'Deal',  speed: 3.6, loop: [0.4, 1.6], face: { crazed: 1 } },
+            picking:  { clip: 'Tease', speed: 1.0, loop: [0.85, 2.55], face: { mocking: 1 } },
+            jackpot:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], face: { happy: 1, lensFlash: 1, blush: 1 } },
+            normal:   { clip: 'Talk',  speed: 1.3, loop: [1.0, 2.0], face: { happy: 1 } },
+            penalty:  { clip: 'Idle',  speed: 1.0, face: { despair: 1, gloom: 1 } }
+        };
+        // 途中の値だとまだらに見えるモーフは 0 / 1 で切り替える
+        const SNAP_MORPHS = new Set(['despair', 'gloom', 'blush', 'lensFlash', 'crazed']);
 
-        // 頭
-        const headGeo = new THREE.SphereGeometry(0.95, 24, 24);
-        const skinMat = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.6 });
-        const head = new THREE.Mesh(headGeo, skinMat);
-        head.position.y = 1.25;
-        grandpaGroup.add(head);
+        let dealer = null; // 読み込み完了後に入る
 
-        // 白髪
-        const hairGeo = new THREE.SphereGeometry(0.98, 24, 24, 0, Math.PI * 2, 0, Math.PI * 0.52);
-        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.8 });
-        const hair = new THREE.Mesh(hairGeo, whiteMat);
-        hair.position.set(0, 1.32, -0.05);
-        hair.rotation.x = -0.25;
-        grandpaGroup.add(hair);
+        function shrinkTexture(texture, maxSize) {
+            const img = texture.image;
+            if (!img || img.width <= maxSize) return;
+            const c = document.createElement('canvas');
+            c.width = maxSize;
+            c.height = Math.round(img.height * maxSize / img.width);
+            const ctx = c.getContext('2d');
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            if (img.close) img.close();
+            texture.image = c;
+        }
 
-        // 白いひげ
-        const beardGeo = new THREE.ConeGeometry(0.45, 0.9, 12);
-        const beard = new THREE.Mesh(beardGeo, whiteMat);
-        beard.position.set(0, 0.45, 0.85);
-        beard.rotation.x = Math.PI;
-        grandpaGroup.add(beard);
+        function setupDealer(gltf) {
+            const model = gltf.scene;
+            model.scale.setScalar(DEALER_SCALE);
+            model.position.y = DEALER_FEET_Y - grandpaGroup.position.y;
 
-        // 丸メガネ
-        const glassMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.2 });
-        const ringGeo = new THREE.TorusGeometry(0.22, 0.035, 8, 24);
-        const leftGlass = new THREE.Mesh(ringGeo, glassMat);
-        leftGlass.position.set(-0.32, 1.28, 0.88);
-        grandpaGroup.add(leftGlass);
-        const rightGlass = new THREE.Mesh(ringGeo, glassMat);
-        rightGlass.position.set(0.32, 1.28, 0.88);
-        grandpaGroup.add(rightGlass);
+            const materials = new Set();
+            const morphMeshes = [];
+            model.traverse(obj => {
+                if (!obj.isMesh) return;
+                obj.frustumCulled = false; // 骨で動くため、基本姿勢の範囲で消されないようにする
+                materials.add(obj.material);
+                if (obj.morphTargetDictionary) morphMeshes.push(obj);
+            });
+            // このゲームの描画は色変換なし（LinearEncoding）なので、モデル側の色をそれに合わせる
+            const textures = new Set();
+            materials.forEach(mat => {
+                if (mat.map) textures.add(mat.map);
+                else mat.color.convertLinearToSRGB();
+            });
+            textures.forEach(tex => {
+                tex.encoding = THREE.LinearEncoding;
+                shrinkTexture(tex, 2048); // 4096のままだとスマホのメモリに重い
+                tex.needsUpdate = true;
+            });
 
-        // ディーラーの両手
-        const handGeo = new THREE.SphereGeometry(0.32, 16, 16);
-        const leftHand = new THREE.Mesh(handGeo, skinMat);
-        leftHand.position.set(-1.35, -0.5, 1.2);
-        grandpaGroup.add(leftHand);
+            const mixer = new THREE.AnimationMixer(model);
+            const actions = {};
+            gltf.animations.forEach(clip => {
+                // 表情は updateDealer で決めるので、クリップ側の表情トラックは外す
+                clip.tracks = clip.tracks.filter(tr => !tr.name.endsWith('.morphTargetInfluences'));
+                actions[clip.name] = mixer.clipAction(clip);
+            });
 
-        const rightHand = new THREE.Mesh(handGeo, skinMat);
-        rightHand.position.set(1.35, -0.5, 1.2);
-        grandpaGroup.add(rightHand);
+            const bones = {};
+            ['spine_01', 'spine_02', 'head', 'medal'].forEach(name => {
+                const bone = model.getObjectByName(name);
+                bones[name] = { bone, base: bone.quaternion.clone() };
+            });
+
+            grandpaGroup.add(model);
+            dealer = { model, mixer, actions, bones, morphMeshes, current: null, face: {}, slump: 0, shake: 0, nextBlink: 2 };
+        }
+
+        // 骨を、キャラクター基準の軸（X=左右, Y=上下, Z=前後）で追加回転させる
+        const _qParent = new THREE.Quaternion();
+        const _qModel = new THREE.Quaternion();
+        const _qAdd = new THREE.Quaternion();
+        const _eAdd = new THREE.Euler();
+        function addBoneRotation(name, x, y, z) {
+            const bone = dealer.bones[name].bone;
+            bone.parent.getWorldQuaternion(_qParent);
+            dealer.model.getWorldQuaternion(_qModel);
+            _qParent.premultiply(_qModel.invert());
+            _qAdd.setFromEuler(_eAdd.set(x, y, z));
+            bone.quaternion.premultiply(_qParent).premultiply(_qAdd).premultiply(_qParent.invert());
+        }
+
+        function currentDealerAct() {
+            if (gamePhase === 'showing') return 'showing';
+            if (gamePhase === 'shuffling') return isSpecialShuffle ? 'special' : 'shuffle';
+            if (gamePhase === 'picking') return 'picking';
+            if (gamePhase === 'revealed') return lastOutcome;
+            return 'idle';
+        }
+
+        function updateDealer(t, dt) {
+            if (!dealer) return;
+            const actName = currentDealerAct();
+            const act = DEALER_ACTS[actName];
+
+            // 動きの切り替え（なめらかにつなぐ）
+            const next = dealer.actions[act.clip];
+            if (dealer.current !== next) {
+                next.reset().play();
+                if (dealer.current) next.crossFadeFrom(dealer.current, 0.25, false);
+                dealer.current = next;
+            }
+            next.setEffectiveTimeScale(act.speed);
+
+            // 前フレームで足した回転を戻してから動きを進める
+            Object.values(dealer.bones).forEach(b => b.bone.quaternion.copy(b.base));
+            dealer.mixer.update(dt);
+            if (act.loop && next.time >= act.loop[1]) next.time -= act.loop[1] - act.loop[0];
+            Object.values(dealer.bones).forEach(b => b.base.copy(b.bone.quaternion));
+
+            // マイナス袋：肩を落として首を横にふる
+            const isPenalty = actName === 'penalty';
+            dealer.slump += ((isPenalty ? 1 : 0) - dealer.slump) * 0.12;
+            dealer.shake += ((isPenalty ? Math.sin(t * 7) * 0.26 : 0) - dealer.shake) * 0.2;
+            if (dealer.slump > 0.001) {
+                addBoneRotation('spine_01', dealer.slump * 0.12, 0, 0);
+                addBoneRotation('spine_02', dealer.slump * 0.12, 0, 0);
+                addBoneRotation('medal', -dealer.slump * 0.13, 0, 0); // メダルを垂れ下がったままにする
+                addBoneRotation('head', dealer.slump * 0.1, dealer.shake, 0);
+            }
+
+            // 表情
+            const face = dealer.face;
+            Object.keys(act.face).forEach(name => { if (!(name in face)) face[name] = 0; });
+            Object.keys(face).forEach(name => {
+                const target = act.face[name] || 0;
+                face[name] = SNAP_MORPHS.has(name) ? target : face[name] + (target - face[name]) * 0.3;
+                if (Math.abs(face[name] - target) < 0.01) face[name] = target;
+            });
+            // まばたき（目を閉じる・見開く表情のときは弱める）
+            if (t > dealer.nextBlink + 0.18) dealer.nextBlink = t + 2 + Math.random() * 3;
+            const blinkPhase = (t - dealer.nextBlink) / 0.18;
+            const blink = blinkPhase > 0 && blinkPhase < 1 ? Math.sin(blinkPhase * Math.PI) : 0;
+            const blinkRoom = Math.max(0, 1 - (face.happy || 0) - (face.crazed || 0));
+
+            dealer.morphMeshes.forEach(mesh => {
+                const dict = mesh.morphTargetDictionary;
+                Object.keys(face).forEach(name => {
+                    if (name in dict) mesh.morphTargetInfluences[dict[name]] = face[name];
+                });
+                if ('blink' in dict) mesh.morphTargetInfluences[dict.blink] = blink * blinkRoom;
+            });
+        }
+
+        // 動きのないモーフは、データを省略した「全部 0」の形で入っている。
+        // r128 の GLTFLoader はこれを null にして落ちるので、0 の配列を補う
+        function fillEmptyAccessors(parser) {
+            const loadAccessor = parser.loadAccessor.bind(parser);
+            parser.loadAccessor = index => {
+                const def = parser.json.accessors[index];
+                if (def.bufferView !== undefined || def.sparse !== undefined) return loadAccessor(index);
+                return Promise.resolve(new THREE.BufferAttribute(new Float32Array(def.count * 3), 3));
+            };
+            return { name: 'fill_empty_accessors' };
+        }
+
+        (function loadDealer() {
+            try {
+                const bin = atob(window.TOMEKICHI_GLB_BASE64);
+                window.TOMEKICHI_GLB_BASE64 = null; // 文字列のメモリを解放
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                const loader = new THREE.GLTFLoader();
+                loader.register(fillEmptyAccessors);
+                loader.parse(bytes.buffer, '', setupDealer, e => console.error('ディーラーの読み込みに失敗しました', e));
+            } catch (e) {
+                console.error('ディーラーの読み込みに失敗しました（tomekichi_model.js を HTML と同じ場所に置いてください）', e);
+            }
+        })();
 
         // 背景に舞う金色のキラキラ粒子
         const particleCount = 120;
@@ -696,7 +829,7 @@
 
                 const mesh = createEnvelopeMesh(selectedAmounts[i], roundDesign);
                 // おじいちゃんの手元から飛び出してくる初期位置
-                mesh.position.set(0, 0.2, -3.2);
+                mesh.position.set(0, 0.2, -2.2);
                 mesh.rotation.y = Math.PI;
                 mesh.userData.slot = i;
                 mesh.userData.targetPos.set(pos.x, pos.y, pos.z);
@@ -720,6 +853,7 @@
             // シャッフル（高速化＋時々おじいちゃんのド派手な必殺技！）
             gamePhase = 'shuffling';
             const useSpecial = currentRound >= 2 && Math.random() < 0.55;
+            isSpecialShuffle = useSpecial;
 
             if (useSpecial) {
                 const isTornado = Math.random() < 0.5;
@@ -1027,10 +1161,13 @@
         // 8. アニメーションループ
         // ==========================================
         const clock = new THREE.Clock();
+        let lastTime = 0;
 
         function animate() {
             requestAnimationFrame(animate);
             const t = clock.getElapsedTime();
+            const dt = Math.min(t - lastTime, 0.1); // タブ復帰時に動きが飛ばないよう上限をつける
+            lastTime = t;
 
             // 背景パーティクルをゆっくり回転
             ambientParticles.rotation.y = t * 0.05;
@@ -1043,84 +1180,36 @@
                 grandpaGroup.position.y = 0.2 + beat * 0.22;
                 grandpaGroup.rotation.y = Math.sin(t * 7) * 0.18;
                 grandpaGroup.rotation.z = Math.sin(t * 14) * 0.04;
-                // 両手で円を描くようなキレのある手さばき
-                leftHand.position.x = -1.25 + Math.cos(t * 18) * 0.85;
-                leftHand.position.y = -0.35 + Math.sin(t * 18) * 0.45;
-                leftHand.position.z = 1.55 + Math.sin(t * 9) * 0.35;
-                rightHand.position.x = 1.25 - Math.cos(t * 18) * 0.85;
-                rightHand.position.y = -0.35 - Math.sin(t * 18) * 0.45;
-                rightHand.position.z = 1.55 - Math.sin(t * 9) * 0.35;
-                head.rotation.y = Math.sin(t * 14) * 0.22;
-                head.rotation.z = Math.cos(t * 7) * 0.1;
             } else if (gamePhase === 'picking') {
                 // 「さあ、どれかな？」と軽快に誘うキメのポーズ＆小さなバウンド
                 grandpaGroup.position.y = 0.2 + Math.abs(Math.sin(t * 4.5)) * 0.1;
                 grandpaGroup.rotation.y += (Math.sin(t * 2.2) * 0.08 - grandpaGroup.rotation.y) * 0.12;
                 grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.12;
-                leftHand.position.x += (-1.55 - leftHand.position.x) * 0.15;
-                leftHand.position.y += (-0.15 - leftHand.position.y) * 0.15;
-                leftHand.position.z += (1.5 - leftHand.position.z) * 0.15;
-                rightHand.position.x += (1.55 - rightHand.position.x) * 0.15;
-                rightHand.position.y += (-0.15 - rightHand.position.y) * 0.15;
-                rightHand.position.z += (1.5 - rightHand.position.z) * 0.15;
-                head.rotation.y += (Math.sin(t * 2.2) * 0.14 - head.rotation.y) * 0.12;
-                head.rotation.z += (0.06 * Math.sin(t * 2.2) - head.rotation.z) * 0.12;
             } else if (gamePhase === 'revealed') {
                 // 結果に応じたおじいちゃんのリアクション（袋の奥でしっかり見える高さに配置）
                 if (lastOutcome === 'jackpot') {
-                    // 大あたり：ピョンピョン跳ねて両手を高く万歳！
-                    grandpaGroup.position.y = 0.6 + Math.abs(Math.sin(t * 11)) * 0.42;
+                    // 大あたり：ピョンピョン跳ねて万歳！
+                    grandpaGroup.position.y = 0.3 + Math.abs(Math.sin(t * 11)) * 0.3; // 上げた手が画面から切れない高さ
                     grandpaGroup.rotation.y += (Math.sin(t * 5.5) * 0.14 - grandpaGroup.rotation.y) * 0.15;
                     grandpaGroup.rotation.z += (Math.sin(t * 11) * 0.06 - grandpaGroup.rotation.z) * 0.15;
-                    leftHand.position.x += (-1.5 - leftHand.position.x) * 0.22;
-                    leftHand.position.y += (1.75 + Math.sin(t * 14) * 0.2 - leftHand.position.y) * 0.22;
-                    leftHand.position.z += (1.3 - leftHand.position.z) * 0.22;
-                    rightHand.position.x += (1.5 - rightHand.position.x) * 0.22;
-                    rightHand.position.y += (1.75 + Math.cos(t * 14) * 0.2 - rightHand.position.y) * 0.22;
-                    rightHand.position.z += (1.3 - rightHand.position.z) * 0.22;
-                    head.rotation.y += (Math.sin(t * 5.5) * 0.15 - head.rotation.y) * 0.15;
-                    head.rotation.z += (Math.sin(t * 11) * 0.1 - head.rotation.z) * 0.15;
                 } else if (lastOutcome === 'penalty') {
-                    // マイナス：ガックリ肩を落として首を横にふる
+                    // マイナス：ガックリ沈みこむ
                     grandpaGroup.position.y += (0.05 - grandpaGroup.position.y) * 0.12;
                     grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.12;
                     grandpaGroup.rotation.z += (Math.sin(t * 12) * 0.07 - grandpaGroup.rotation.z) * 0.15;
-                    leftHand.position.x += (-1.1 - leftHand.position.x) * 0.15;
-                    leftHand.position.y += (-0.85 - leftHand.position.y) * 0.15;
-                    leftHand.position.z += (1.1 - leftHand.position.z) * 0.15;
-                    rightHand.position.x += (1.1 - rightHand.position.x) * 0.15;
-                    rightHand.position.y += (-0.85 - rightHand.position.y) * 0.15;
-                    rightHand.position.z += (1.1 - rightHand.position.z) * 0.15;
-                    head.rotation.y += (Math.sin(t * 12) * 0.28 - head.rotation.y) * 0.2;
-                    head.rotation.z += (-0.1 - head.rotation.z) * 0.15;
                 } else {
-                    // ふつう：軽快にリズムをとって両手をパッと広げる決めポーズ
+                    // ふつう：軽快にリズムをとる
                     grandpaGroup.position.y = 0.45 + Math.abs(Math.sin(t * 8)) * 0.18;
                     grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.15;
                     grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.15;
-                    leftHand.position.x += (-1.8 - leftHand.position.x) * 0.2;
-                    leftHand.position.y += (0.65 - leftHand.position.y) * 0.2;
-                    leftHand.position.z += (1.5 - leftHand.position.z) * 0.2;
-                    rightHand.position.x += (1.8 - rightHand.position.x) * 0.2;
-                    rightHand.position.y += (0.65 - rightHand.position.y) * 0.2;
-                    rightHand.position.z += (1.5 - rightHand.position.z) * 0.2;
-                    head.rotation.y += (0 - head.rotation.y) * 0.15;
-                    head.rotation.z += (Math.sin(t * 8) * 0.08 - head.rotation.z) * 0.15;
                 }
             } else {
                 // 待機・チラ見せ時は軽やかなアイドリング
                 grandpaGroup.position.y = 0.2 + Math.sin(t * 2.8) * 0.08;
                 grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.1;
                 grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.1;
-                leftHand.position.x += (-1.35 - leftHand.position.x) * 0.12;
-                leftHand.position.y += (-0.5 - leftHand.position.y) * 0.12;
-                leftHand.position.z += (1.2 - leftHand.position.z) * 0.12;
-                rightHand.position.x += (1.35 - rightHand.position.x) * 0.12;
-                rightHand.position.y += (-0.5 - rightHand.position.y) * 0.12;
-                rightHand.position.z += (1.2 - rightHand.position.z) * 0.12;
-                head.rotation.y = Math.sin(t * 1.2) * 0.1;
-                head.rotation.z += (0 - head.rotation.z) * 0.1;
             }
+            updateDealer(t, dt);
 
             // ポチ袋のスムーズな3D補間
             envelopes.forEach((mesh, i) => {
