@@ -339,7 +339,7 @@
         // --- 部屋の寸法（床は背景画像の畳に重ねる） ---
         const TABLE_TOP_Y = -1.8;   // こたつの天板の上面
         const FLOOR_Y = -4.0;       // 畳の高さ
-        const DEALER_Z = -7.0;      // おじいちゃんの座る位置。ひざがこたつ布団のすそ（奥は z = -4.9 くらい）に触れない距離
+        const DEALER_Z = -3.6;      // おじいちゃんの座る位置。天板のすぐ後ろでひざを布団に入れ、靴がこたつに隠れる距離
         const DEALER_SEAT_Y = FLOOR_Y + 0.3; // 座布団の上面
         const ROOM_BACK_Z = -11.5;  // 背景画像の「畳と奥の壁の境目」を合わせる奥行き
 
@@ -512,6 +512,20 @@
             return geo;
         }
 
+        // おじいちゃんが座る所だけ、布団のすそを持ち上げてひざの上に掛ける（そのまま垂らすと体に突き刺さる）
+        function drapeOverLap(geo, w, d, lapLength) {
+            const p = geo.attributes.position;
+            for (let i = 0; i < p.count; i++) {
+                const out = -d / 2 - p.getZ(i); // 天板の奥の縁からの距離
+                if (out <= 0 || Math.abs(p.getX(i)) > w / 2) continue;
+                const k = 1 - THREE.MathUtils.smoothstep(Math.abs(p.getX(i)), 1.7, 2.7);
+                p.setZ(i, THREE.MathUtils.lerp(p.getZ(i), -d / 2 - Math.min(out, lapLength), k));
+                p.setY(i, THREE.MathUtils.lerp(p.getY(i), Math.max(p.getY(i), -0.04), k));
+            }
+            geo.computeVertexNormals();
+            return geo;
+        }
+
         function addMesh(parent, geo, mat, x, y, z) {
             const mesh = new THREE.Mesh(geo, mat);
             mesh.position.set(x, y, z);
@@ -545,7 +559,8 @@
             // 掛け布団と、すそからのぞく下掛け
             const drop = TABLE_TOP_Y - FLOOR_Y - 0.28;
             const cloth = { roughness: 1, side: THREE.DoubleSide };
-            addMesh(kotatsu, createQuiltGeometry(KOTATSU_W - 0.3, KOTATSU_D - 0.3, 1.9, drop - 0.1, 0.16),
+            const quilt = createQuiltGeometry(KOTATSU_W - 0.3, KOTATSU_D - 0.3, 1.9, drop - 0.1, 0.16);
+            addMesh(kotatsu, drapeOverLap(quilt, KOTATSU_W - 0.3, KOTATSU_D - 0.3, 0.55),
                 new THREE.MeshStandardMaterial({ map: createFutonTexture(), ...cloth }), 0, -0.28, 0);
             // 下掛けは畳に平らに敷く（垂らすと掛け布団を突き抜けて見える）
             addMesh(kotatsu, createQuiltGeometry(KOTATSU_W - 0.3, KOTATSU_D - 0.3, 2.3, 0, 0.1),
@@ -621,14 +636,14 @@
         // 場面ごとの動き（モデル内蔵のクリップ）と表情（モーフ）
         // loop は繰り返す区間（秒）。手を上げ下ろしする前後を除き、構えたまま動き続けるようにする
         const DEALER_ACTS = {
-            idle:     { clip: 'Sit',   speed: 1.0, face: {} },
+            idle:     { clip: 'Idle',  speed: 1.0, face: {} },
             showing:  { clip: 'Deal',  speed: 1.3, loop: [0.4, 1.6], face: { grin: 1 } },
             shuffle:  { clip: 'Deal',  speed: 3.0, loop: [0.4, 1.6], face: { grin: 1 } },
             special:  { clip: 'Deal',  speed: 3.6, loop: [0.4, 1.6], face: { crazed: 1 } },
             picking:  { clip: 'Tease', speed: 1.0, loop: [0.85, 2.55], face: { mocking: 1 } },
             jackpot:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], face: { happy: 1, lensFlash: 1, blush: 1 } },
             normal:   { clip: 'Talk',  speed: 1.3, loop: [1.0, 2.0], face: { happy: 1 } },
-            penalty:  { clip: 'Sit',   speed: 1.0, face: { despair: 1, gloom: 1 } }
+            penalty:  { clip: 'Idle',  speed: 1.0, face: { despair: 1, gloom: 1 } }
         };
         // 途中の値だとまだらに見えるモーフは 0 / 1 で切り替える
         const SNAP_MORPHS = new Set(['despair', 'gloom', 'blush', 'lensFlash', 'crazed']);
@@ -719,11 +734,13 @@
             hip.y = SEIZA_HIP_HEIGHT;
             pelvis.position.copy(pelvis.parent.worldToLocal(model.localToWorld(hip)));
             const legs = [];
-            ['l', 'r'].forEach(side => {
-                // ももは前へ倒し、すねは後ろへ折りたたみ、足の甲を下にして寝かせる
-                [['thigh', -50], ['calf', 138], ['foot', 60]].forEach(([part, angle]) => {
+            [['l', 1], ['r', -1]].forEach(([side, sign]) => {
+                // ももは前へ倒し、すねは後ろへ折りたたみ、足の甲を下にして寝かせる。
+                // inward は足先をお尻の下へ寄せる角度（靴が体の両わきからはみ出さないように）
+                [['thigh', -50, 0], ['calf', 138, 17], ['foot', 80, 12]].forEach(([part, angle, inward]) => {
                     const bone = model.getObjectByName(`${part}_${side}`);
                     rotateBone(model, bone, deg(angle), 0, 0);
+                    rotateBone(model, bone, 0, deg(inward) * sign, 0);
                     legs.push({ bone, quaternion: bone.quaternion.clone() });
                 });
             });
