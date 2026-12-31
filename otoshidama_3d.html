@@ -1129,15 +1129,6 @@
             startRound();
         });
 
-        restartBtn.addEventListener('click', () => {
-            initSound();
-            resultScreen.classList.add('hidden');
-            currentRound = 1;
-            totalScore = 0;
-            scoreDisplay.textContent = '0';
-            startRound();
-        });
-
         nextBtn.addEventListener('click', () => {
             if (currentRound >= TOTAL_ROUNDS) {
                 showResult();
