@@ -168,21 +168,6 @@
             </button>
         </div>
 
-        <!-- 中央：リザルト画面 -->
-        <div id="result-screen" class="hidden interactive my-auto mx-auto text-center max-w-sm w-full glass-panel rounded-3xl p-8 sm:p-10">
-            <div class="inline-block px-3 py-1 rounded-full border border-yellow-300/30 bg-yellow-300/10 text-yellow-200 text-xs font-bold tracking-widest mb-3">
-                RESULT
-            </div>
-            <h2 class="text-2xl sm:text-3xl font-black text-white mb-2">最終スコア</h2>
-            <div class="text-4xl sm:text-5xl font-black gold-text my-4">
-                <span id="final-score">0</span><span class="text-xl text-white/80 ml-1">円</span>
-            </div>
-            <p id="rank-message" class="text-yellow-100 text-sm font-bold mb-8"></p>
-            <button id="restart-btn" class="btn-gold w-full py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer">
-                もういちど あそぶ
-            </button>
-        </div>
-
         <!-- 下部メッセージエリア＆アイテム＆次へボタン -->
         <div class="flex flex-col items-center gap-3 w-full max-w-xl mx-auto mb-2">
             <!-- アイテムバー（選択フェーズで表示） -->
@@ -203,6 +188,10 @@
             </div>
             <button id="next-btn" class="hidden interactive btn-gold px-10 py-3 rounded-full text-base font-black tracking-wider cursor-pointer">
                 つぎへすすむ →
+            </button>
+            <!-- こたつの上に出るリザルトの下に置く -->
+            <button id="restart-btn" class="hidden interactive btn-gold px-10 py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer">
+                もういちど あそぶ
             </button>
         </div>
     </div>
@@ -243,9 +232,6 @@
         const scoreDisplay = document.getElementById('score-display');
         const messageArea = document.getElementById('message-area');
         const startScreen = document.getElementById('start-screen');
-        const resultScreen = document.getElementById('result-screen');
-        const finalScoreEl = document.getElementById('final-score');
-        const rankMessageEl = document.getElementById('rank-message');
         const startBtn = document.getElementById('start-btn');
         const restartBtn = document.getElementById('restart-btn');
         const nextBtn = document.getElementById('next-btn');
@@ -656,6 +642,7 @@
 
         // 場面ごとの動き（モデル内蔵のクリップ）と表情（モーフ）
         // loop は繰り返す区間（秒）。手を上げ下ろしする前後を除き、構えたまま動き続けるようにする
+        // hold はその時刻（秒）まで動かしたら、その姿勢で止める
         // pingpong は区間を往復する。両端で姿勢がそろわない動きを、カクッと飛ばさずに続けるため
         // nod は首の上下の補正（ラジアン、＋でうつむく）。クリップ自体のうつむき・見上げを打ち消し、顔を正面に向ける
         const DEALER_ACTS = {
@@ -671,7 +658,9 @@
             sad:      { clip: 'Idle',  speed: 1.0, slump: 0.4, face: { sad: 1 } },
             smirk:    { clip: 'Idle',  speed: 1.0, face: { grin: 1 } },
             glad:     { clip: 'Talk',  speed: 1.3, loop: [1.25, 2.25], pingpong: true, hop: 0.08, face: { happy: 1 } },
-            overjoy:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], nod: 0.24, hop: 0.25, face: { happy: 1, lensFlash: 1, blush: 1 } }
+            overjoy:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], nod: 0.24, hop: 0.25, face: { happy: 1, lensFlash: 1, blush: 1 } },
+            // リザルト：お年玉を差し出したところ（右手がいちばん前に出る瞬間）で止まる。表情は「余裕」（にやりと笑って目を閉じ、メガネを光らせる）
+            result:   { clip: 'Deal',  speed: 1.0, hold: 1.1, nod: -0.19, face: { grin: 1, lensFlash: 1, blink: 1 } }
         };
         // 引かれた金額 → 反応（「2ばい」で増えた金額もそのまま判定する）
         function dealerReactionFor(amount) {
@@ -742,7 +731,7 @@
 
             grandpaGroup.add(model);
             const seiza = createSeizaPose(model);
-            dealer = { model, mixer, actions, bones, seiza, morphMeshes, current: null, direction: 1, face: {}, slump: 0, shake: 0, nod: 0, nextBlink: 2 };
+            dealer = { model, mixer, actions, bones, seiza, morphMeshes, gripBone: model.getObjectByName('index_02_r'), current: null, direction: 1, holding: false, face: {}, slump: 0, shake: 0, nod: 0, nextBlink: 2 };
         }
 
         // 骨を、キャラクター基準の軸（X=左右, Y=上下, Z=前後）で追加回転させる
@@ -795,6 +784,7 @@
             if (gamePhase === 'shuffling') return isSpecialShuffle ? 'special' : 'shuffle';
             if (gamePhase === 'picking') return 'picking';
             if (gamePhase === 'revealed') return dealerReaction;
+            if (gamePhase === 'result') return 'result';
             return 'idle';
         }
 
@@ -811,7 +801,9 @@
                 dealer.current = next;
                 dealer.direction = 1;
             }
-            next.setEffectiveTimeScale(act.speed * dealer.direction);
+            dealer.holding = act.hold !== undefined && next.time >= act.hold;
+            if (dealer.holding) next.time = act.hold;
+            next.setEffectiveTimeScale(dealer.holding ? 0 : act.speed * dealer.direction);
 
             // 前フレームで足した回転を戻してから動きを進める
             Object.values(dealer.bones).forEach(b => b.bone.quaternion.copy(b.base));
@@ -859,7 +851,7 @@
                 Object.keys(face).forEach(name => {
                     if (name in dict) mesh.morphTargetInfluences[dict[name]] = face[name];
                 });
-                if ('blink' in dict) mesh.morphTargetInfluences[dict.blink] = blink * blinkRoom;
+                if ('blink' in dict) mesh.morphTargetInfluences[dict.blink] = Math.max(face.blink || 0, blink * blinkRoom); // 目を閉じる表情はまばたきより優先
             });
         }
 
@@ -1117,6 +1109,101 @@
                 targetScale: 1
             };
             return mesh;
+        }
+
+        // --- リザルト：おじいちゃんが差し出すお年玉と、こたつの上に置かれる結果の札 ---
+        const RESULT_CARD_W = 6.6;
+        const RESULT_CARD_H = 2.7;
+        const RESULT_CARD_TILT = -0.75; // 天板に寝かせつつ、カメラから読める角度まで起こす
+        const RESULT_CARD_FRONT_Z = 3.3; // 札の手前の縁を置く位置
+        const GIFT_SCALE = 0.42;
+        const GIFT_OFFSET = new THREE.Vector3(0, 0.3, 0.12); // 指先で袋の下のほうを持つ位置
+        const ONE = new THREE.Vector3(1, 1, 1);
+        let giftEnvelope = null;
+        let resultCard = null;
+
+        function createResultTexture(score, rankMessage) {
+            return canvasTexture(1320, 540, (ctx, w, h) => {
+                const grad = ctx.createLinearGradient(0, 0, 0, h);
+                grad.addColorStop(0, '#fffdf5');
+                grad.addColorStop(1, '#fdecc4');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, w, h);
+                ctx.strokeStyle = '#b91c1c';
+                ctx.lineWidth = 16;
+                ctx.strokeRect(20, 20, w - 40, h - 40);
+                ctx.strokeStyle = '#d9a520';
+                ctx.lineWidth = 5;
+                ctx.strokeRect(38, 38, w - 76, h - 76);
+
+                // 枠からはみ出す長さになったら縮めて収める
+                const text = (str, y, size, font, color) => {
+                    ctx.font = `800 ${size}px ${font}`;
+                    ctx.fillStyle = color;
+                    ctx.fillText(str, w / 2, y, w - 120);
+                };
+                ctx.textAlign = 'center';
+                text('最終スコア', 126, 72, '"Shippori Mincho", serif', '#7c2d12');
+                text(`${score.toLocaleString()}円`, 325, 200, '"Cinzel", "Shippori Mincho", serif', '#c81e1e');
+                text(rankMessage, 458, 68, '"Shippori Mincho", sans-serif', '#7c2d12');
+            });
+        }
+
+        function createGiftEnvelope() {
+            const design = ENVELOPE_DESIGNS[0];
+            const side = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.4, metalness: 0.6 });
+            const front = new THREE.MeshStandardMaterial({ map: createFrontTexture(design), roughness: 0.5 });
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.1, 0.14), [side, side, side, side, front, side]);
+            mesh.castShadow = true;
+            mesh.rotation.set(ENVELOPE_TILT, 0, 0.12);
+            mesh.scale.setScalar(0.001);
+            return mesh;
+        }
+
+        function createResultCard(score, rankMessage) {
+            const edge = matte(0xe8d3a0);
+            // 照明で白飛びすると読みにくいので、文字の面は描いた色のまま出す
+            const face = new THREE.MeshBasicMaterial({ map: createResultTexture(score, rankMessage) });
+            const card = new THREE.Mesh(new THREE.BoxGeometry(RESULT_CARD_W, RESULT_CARD_H, 0.08), [edge, edge, edge, edge, face, edge]);
+            card.castShadow = true;
+            card.receiveShadow = true;
+            card.rotation.x = RESULT_CARD_TILT;
+            card.scale.setScalar(0.05);
+            card.userData.targetPos = new THREE.Vector3(
+                0,
+                TABLE_TOP_Y + 0.05 + Math.cos(RESULT_CARD_TILT) * RESULT_CARD_H / 2,
+                RESULT_CARD_FRONT_Z + Math.sin(RESULT_CARD_TILT) * RESULT_CARD_H / 2
+            );
+            return card;
+        }
+
+        function clearResult() {
+            [giftEnvelope, resultCard].forEach(mesh => {
+                if (!mesh) return;
+                scene.remove(mesh);
+                mesh.geometry.dispose();
+                new Set(mesh.material).forEach(mat => {
+                    if (mat.map) mat.map.dispose();
+                    mat.dispose();
+                });
+            });
+            giftEnvelope = resultCard = null;
+        }
+
+        function updateResult() {
+            if (giftEnvelope) {
+                // 差し出す右手の指先についていく
+                if (dealer) dealer.gripBone.getWorldPosition(giftEnvelope.position);
+                else giftEnvelope.position.set(-1.7, -0.5, DEALER_Z + 2);
+                giftEnvelope.position.add(GIFT_OFFSET);
+                // 手が天板の上に出てから見せる
+                const k = dealer ? THREE.MathUtils.smoothstep(dealer.current ? dealer.current.time : 0, 0.35, 0.8) : 1;
+                giftEnvelope.scale.setScalar(Math.max(0.001, GIFT_SCALE * k));
+            }
+            if (resultCard) {
+                resultCard.position.lerp(resultCard.userData.targetPos, 0.1);
+                resultCard.scale.lerp(ONE, 0.1);
+            }
         }
 
         // 3D紙吹雪
@@ -1478,26 +1565,44 @@
             nextBtn.classList.remove('hidden');
         }
 
-        function showResult() {
+        async function showResult() {
             clearEnvelopes();
             nextBtn.classList.add('hidden');
             itemBar.classList.add('hidden');
-            gamePhase = 'result';
-            finalScoreEl.textContent = totalScore.toLocaleString();
 
+            let rankMessage = '😊 おつかれさま！ また あそんでね！';
+            let confetti = 0;
             if (totalScore >= 30000) {
-                rankMessageEl.textContent = '👑 おとしだま大王！ すごすぎる〜！';
-                spawn3DConfetti(100);
-                playWinSound(true);
+                rankMessage = '👑 おとしだま大王！ すごすぎる〜！';
+                confetti = 100;
             } else if (totalScore >= 15000) {
-                rankMessageEl.textContent = '✨ だいしょうり！ いっぱい もらえたね！';
-                spawn3DConfetti(60);
-                playWinSound(true);
-            } else {
-                rankMessageEl.textContent = '😊 おつかれさま！ また あそんでね！';
-                playWinSound(false);
+                rankMessage = '✨ だいしょうり！ いっぱい もらえたね！';
+                confetti = 60;
             }
-            resultScreen.classList.remove('hidden');
+
+            // おじいちゃんがお年玉を差し出し、その姿勢で止まるまで待つ
+            gamePhase = 'result';
+            messageArea.textContent = 'おじいちゃんから お年玉だよ！';
+            giftEnvelope = createGiftEnvelope();
+            scene.add(giftEnvelope);
+            if (document.fonts) {
+                // 札に使う文字のフォントを先に読む（つながらないときは待ちすぎない）
+                const text = `最終スコア円${rankMessage}`;
+                await Promise.race([document.fonts.load('800 60px "Shippori Mincho"', text).catch(() => {}), sleep(1500)]);
+            }
+            while (dealer && !dealer.holding) await sleep(50);
+            await sleep(500);
+
+            // 袋から結果の札が飛び出し、こたつの上に置かれる
+            resultCard = createResultCard(totalScore, rankMessage);
+            resultCard.position.copy(giftEnvelope.position);
+            scene.add(resultCard);
+            if (confetti) spawn3DConfetti(confetti);
+            playWinSound(confetti > 0);
+            await sleep(900);
+
+            messageArea.classList.add('hidden');
+            restartBtn.classList.remove('hidden');
         }
 
         // ==========================================
@@ -1557,7 +1662,9 @@
 
         restartBtn.addEventListener('click', () => {
             initSound();
-            resultScreen.classList.add('hidden');
+            restartBtn.classList.add('hidden');
+            messageArea.classList.remove('hidden');
+            clearResult();
             currentRound = 1;
             totalScore = 0;
             peekUses = 2;
@@ -1636,6 +1743,7 @@
                 grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.1;
             }
             updateDealer(t, dt);
+            updateResult();
 
             // ポチ袋のスムーズな3D補間
             envelopes.forEach((mesh, i) => {
