@@ -10,8 +10,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <!-- GLTFLoader (three.js r128 と同じ版) -->
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-    <!-- ディーラーの3Dモデル (トメ吉ジイさん) -->
-    <script src="tomekichi_model.js"></script>
+    <!-- ディーラーの3Dモデル (トメ吉ジイさん)。大きいので先に取りにいくだけにして、実行は画面を出したあと loadDealer() で行う -->
+    <link rel="preload" as="script" href="tomekichi_model.js">
     <!-- Tone.js (効果音) -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     <!-- Google Fonts: Cinzel (英数字) & Shippori Mincho (和モダン・日本語) -->
@@ -66,6 +66,25 @@
         .btn-gold:active {
             transform: scale(0.97);
             box-shadow: 0 4px 12px rgba(234, 179, 8, 0.3);
+        }
+        .btn-gold:disabled {
+            cursor: wait;
+            filter: saturate(0.45) brightness(0.85);
+            transform: none;
+        }
+        .spinner {
+            display: inline-block;
+            width: 1.1em;
+            height: 1.1em;
+            margin-right: 0.5em;
+            vertical-align: -0.2em;
+            border: 3px solid rgba(66, 32, 6, 0.25);
+            border-top-color: #422006;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
         }
         .glass-panel {
             background: rgba(18, 6, 6, 0.48);
@@ -144,8 +163,8 @@
                 大金を見つけ出そう。<br>
                 <span class="inline-block mt-2 text-rose-300 text-xs font-bold">※ 4回目からはマイナス袋が混ざります</span>
             </p>
-            <button id="start-btn" class="btn-gold w-full py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer">
-                ゲームスタート
+            <button id="start-btn" class="btn-gold w-full py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer" disabled>
+                <span class="spinner"></span>ディーラーを呼んでいます
             </button>
         </div>
 
@@ -180,7 +199,7 @@
                 </button>
             </div>
             <div id="message-area" class="hud-pill rounded-full px-6 py-2.5 text-white/95 font-bold text-sm sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
-                スタートボタンを押してね
+                じゅんび中だよ。ちょっとまってね…
             </div>
             <button id="next-btn" class="hidden interactive btn-gold px-10 py-3 rounded-full text-base font-black tracking-wider cursor-pointer">
                 つぎへすすむ →
@@ -827,18 +846,40 @@
             return { name: 'fill_empty_accessors' };
         }
 
+        // 読み込みが終わったら（失敗しても）ゲームを始められるようにする
+        function enableStart() {
+            startBtn.disabled = false;
+            startBtn.textContent = 'ゲームスタート';
+            messageArea.textContent = 'スタートボタンを押してね';
+        }
+
+        function onDealerError(e) {
+            console.error('ディーラーの読み込みに失敗しました（tomekichi_model.js を HTML と同じ場所に置いてください）', e);
+            enableStart(); // ディーラーがいなくても遊べる
+        }
+
         (function loadDealer() {
-            try {
-                const bin = atob(window.TOMEKICHI_GLB_BASE64);
-                window.TOMEKICHI_GLB_BASE64 = null; // 文字列のメモリを解放
-                const bytes = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-                const loader = new THREE.GLTFLoader();
-                loader.register(fillEmptyAccessors);
-                loader.parse(bytes.buffer, '', setupDealer, e => console.error('ディーラーの読み込みに失敗しました', e));
-            } catch (e) {
-                console.error('ディーラーの読み込みに失敗しました（tomekichi_model.js を HTML と同じ場所に置いてください）', e);
-            }
+            const script = document.createElement('script');
+            script.src = 'tomekichi_model.js';
+            script.onerror = onDealerError;
+            script.onload = () => {
+                try {
+                    const bin = atob(window.TOMEKICHI_GLB_BASE64);
+                    window.TOMEKICHI_GLB_BASE64 = null; // 文字列のメモリを解放
+                    const bytes = new Uint8Array(bin.length);
+                    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                    const loader = new THREE.GLTFLoader();
+                    loader.register(fillEmptyAccessors);
+                    loader.parse(bytes.buffer, '', gltf => {
+                        setupDealer(gltf);
+                        // 最初の描画は重いので、ディーラーが画面に出てから押せるようにする
+                        requestAnimationFrame(() => requestAnimationFrame(enableStart));
+                    }, onDealerError);
+                } catch (e) {
+                    onDealerError(e);
+                }
+            };
+            document.head.appendChild(script);
         })();
 
         // 背景に舞う金色のキラキラ粒子
@@ -1586,9 +1627,8 @@
         }
 
         updateCameraForCount(5);
-        window.onload = function () {
-            animate();
-        };
+        // window.onload まで待つと、モデルを読み終わるまで3Dが何も出ないので、すぐに描き始める
+        animate();
     </script>
 </body>
 </html>
