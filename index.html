@@ -24,10 +24,13 @@
             height: 100%;
             overflow: hidden;
             font-family: 'Cinzel', 'Shippori Mincho', serif;
-            background: #3b2414 url("bg.JPEG") center 40% / cover no-repeat;
             user-select: none;
             -webkit-user-select: none;
             touch-action: manipulation;
+        }
+        body {
+            /* 位置と大きさは alignBackground() が 3D の床に合わせて上書きする */
+            background: #3b2414 url("bg.JPEG") center 60% / cover no-repeat;
         }
         #canvas-container {
             position: fixed;
@@ -298,11 +301,9 @@
         // 3. Three.js シーン構築
         // ==========================================
         const scene = new THREE.Scene();
-        scene.fog = new THREE.FogExp2(0x9a3412, 0.018);
+        scene.fog = new THREE.FogExp2(0x9a3412, 0.006);
 
         const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
-        camera.position.set(0, 1.8, 10.5);
-        camera.lookAt(0, 0, 0);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -318,8 +319,13 @@
         const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.85);
         dirLight.position.set(4, 10, 8);
         dirLight.castShadow = true;
-        dirLight.shadow.mapSize.width = 1024;
-        dirLight.shadow.mapSize.height = 1024;
+        dirLight.shadow.mapSize.set(2048, 2048);
+        // こたつから奥のおじいちゃんまで影が入る範囲
+        Object.assign(dirLight.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 0.5, far: 40 });
+        dirLight.shadow.bias = -0.0005;
+        dirLight.shadow.normalBias = 0.04;
+        dirLight.target.position.set(0, -2, -3);
+        scene.add(dirLight.target);
         scene.add(dirLight);
 
         const rimLight = new THREE.PointLight(0xf59e0b, 0.75, 22);
@@ -330,44 +336,299 @@
         frontLight.position.set(0, 2, 10);
         scene.add(frontLight);
 
-        // テーブル（床）
-        const floorGeo = new THREE.CylinderGeometry(12, 12, 0.5, 48);
-        const floorMat = new THREE.MeshStandardMaterial({
-            color: 0x047857, // 落ち着いた深い和風グリーン
-            roughness: 0.85,
-            metalness: 0.08
-        });
-        const floor = new THREE.Mesh(floorGeo, floorMat);
-        floor.position.y = -2.4;
+        // --- 部屋の寸法（床は背景画像の畳に重ねる） ---
+        const TABLE_TOP_Y = -1.8;   // こたつの天板の上面
+        const FLOOR_Y = -4.0;       // 畳の高さ
+        const DEALER_Z = -7.0;      // おじいちゃんの座る位置。ひざがこたつ布団のすそ（奥は z = -4.9 くらい）に触れない距離
+        const DEALER_SEAT_Y = FLOOR_Y + 0.3; // 座布団の上面
+        const ROOM_BACK_Z = -11.5;  // 背景画像の「畳と奥の壁の境目」を合わせる奥行き
+
+        // 畳に落ちる影だけを描く透明な床
+        const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 40),
+            new THREE.ShadowMaterial({ color: 0x3b1d06, opacity: 0.38 })
+        );
+        floor.rotation.x = -Math.PI / 2;
+        floor.position.set(0, FLOOR_Y, ROOM_BACK_Z + 20); // 奥の端を壁ぎわで止め、影が壁の絵にかからないようにする
         floor.receiveShadow = true;
         scene.add(floor);
 
-        // テーブルの金縁
-        const rimGeo = new THREE.TorusGeometry(11.8, 0.25, 16, 64);
-        const rimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.7 });
-        const tableRim = new THREE.Mesh(rimGeo, rimMat);
-        tableRim.rotation.x = Math.PI / 2;
-        tableRim.position.y = -2.15;
-        scene.add(tableRim);
+        // --- こたつ ---
+        function canvasTexture(w, h, draw) {
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            draw(c.getContext('2d'), w, h);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            return tex;
+        }
+
+        // 使いこまれた木目の天板（木目・湯のみの輪じみ・すり傷）
+        function createWoodTexture() {
+            return canvasTexture(1024, 512, (ctx, w, h) => {
+                ctx.fillStyle = '#6f4526';
+                ctx.fillRect(0, 0, w, h);
+                for (let i = 0; i < 150; i++) {
+                    const y = Math.random() * h;
+                    const amp = 2 + Math.random() * 7;
+                    const phase = Math.random() * 6;
+                    ctx.strokeStyle = Math.random() < 0.6
+                        ? `rgba(64, 30, 10, ${0.08 + Math.random() * 0.2})`
+                        : `rgba(214, 150, 88, ${0.06 + Math.random() * 0.14})`;
+                    ctx.lineWidth = 0.6 + Math.random() * 2.4;
+                    ctx.beginPath();
+                    for (let x = 0; x <= w; x += 16) ctx.lineTo(x, y + Math.sin(x * 0.006 + phase) * amp);
+                    ctx.stroke();
+                }
+                [[868, 385, 23]].forEach(([x, y, r]) => {
+                    ctx.strokeStyle = 'rgba(50, 22, 8, 0.2)';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.stroke();
+                });
+                for (let i = 0; i < 26; i++) {
+                    const x = Math.random() * w;
+                    const y = Math.random() * h;
+                    ctx.strokeStyle = 'rgba(240, 200, 150, 0.2)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(x + 15 + Math.random() * 40, y + (Math.random() - 0.5) * 22);
+                    ctx.stroke();
+                }
+            });
+        }
+
+        // こたつ布団の柄（えんじ色の格子に小花）
+        function createFutonTexture() {
+            return canvasTexture(256, 256, (ctx, w) => {
+                ctx.fillStyle = '#6e2a2c';
+                ctx.fillRect(0, 0, w, w);
+                ctx.fillStyle = 'rgba(58, 20, 28, 0.42)';
+                ctx.fillRect(0, 0, 76, w);
+                ctx.fillRect(0, 0, w, 76);
+                ctx.fillStyle = 'rgba(178, 138, 84, 0.75)';
+                [92, 104].forEach(p => {
+                    ctx.fillRect(p, 0, 4, w);
+                    ctx.fillRect(0, p, w, 4);
+                });
+                const flower = (x, y, r, color) => {
+                    ctx.fillStyle = color;
+                    for (let i = 0; i < 5; i++) {
+                        const a = i * Math.PI * 2 / 5 - Math.PI / 2;
+                        ctx.beginPath();
+                        ctx.arc(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.68, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.fillStyle = '#a87428';
+                    ctx.beginPath();
+                    ctx.arc(x, y, r * 0.45, 0, Math.PI * 2);
+                    ctx.fill();
+                };
+                flower(182, 182, 24, '#b8a88e');
+                flower(38, 38, 13, '#a06a62');
+            });
+        }
+
+        // 角丸の長方形の輪郭（CylinderやBoxでは布の丸みが出ないため自前で作る）
+        function roundedRectShape(w, d, r) {
+            const x = w / 2;
+            const y = d / 2;
+            const s = new THREE.Shape();
+            s.moveTo(-x + r, -y);
+            s.lineTo(x - r, -y);
+            s.absarc(x - r, -y + r, r, -Math.PI / 2, 0, false);
+            s.lineTo(x, y - r);
+            s.absarc(x - r, y - r, r, 0, Math.PI / 2, false);
+            s.lineTo(-x + r, y);
+            s.absarc(-x + r, y - r, r, Math.PI / 2, Math.PI, false);
+            s.lineTo(-x, -y + r);
+            s.absarc(-x + r, -y + r, r, Math.PI, Math.PI * 1.5, false);
+            return s;
+        }
+
+        // 天板の下から畳まで垂れて広がる布。spread は床での広がり、drop は垂れる高さ
+        function createQuiltGeometry(w, d, spread, drop, foldSize) {
+            const SEG = 320;
+            const ROWS = 22;
+            const r = 0.7;
+            const lineX = w - 2 * r;
+            const lineZ = d - 2 * r;
+            const arc = Math.PI * r / 2;
+            const total = 2 * (lineX + lineZ) + 4 * arc;
+            // 外周上の点と外向きの方向
+            const outline = s => {
+                const sides = [
+                    { len: lineX, x: -lineX / 2, z: d / 2, dx: 1, dz: 0, a: Math.PI / 2 },
+                    { len: lineZ, x: w / 2, z: lineZ / 2, dx: 0, dz: -1, a: 0 },
+                    { len: lineX, x: lineX / 2, z: -d / 2, dx: -1, dz: 0, a: -Math.PI / 2 },
+                    { len: lineZ, x: -w / 2, z: -lineZ / 2, dx: 0, dz: 1, a: -Math.PI }
+                ];
+                for (const side of sides) {
+                    if (s <= side.len) {
+                        return { x: side.x + side.dx * s, z: side.z + side.dz * s, nx: Math.cos(side.a), nz: Math.sin(side.a) };
+                    }
+                    s -= side.len;
+                    if (s <= arc) {
+                        const a = side.a - s / r;
+                        const cx = side.x + side.dx * side.len - Math.cos(side.a) * r;
+                        const cz = side.z + side.dz * side.len - Math.sin(side.a) * r;
+                        return { x: cx + Math.cos(a) * r, z: cz + Math.sin(a) * r, nx: Math.cos(a), nz: Math.sin(a) };
+                    }
+                    s -= arc;
+                }
+                return outline(0);
+            };
+            const pos = [];
+            const uv = [];
+            const index = [];
+            const repeat = Math.round(total / 2.6); // つなぎ目で柄がずれないよう整数回
+            for (let j = 0; j <= ROWS; j++) {
+                const v = j / ROWS;
+                const out = spread * (0.3 * v + 0.7 * v * v * v);
+                const y = -drop * Math.pow(Math.sin(Math.min(1, v * 1.08) * Math.PI / 2), 1.25);
+                for (let i = 0; i <= SEG; i++) {
+                    const k = i / SEG;
+                    const p = outline(Math.min(k * total, total - 1e-6));
+                    const a = k * Math.PI * 2;
+                    const fold = (Math.sin(a * 17) * 0.6 + Math.sin(a * 29 + 1.3) * 0.4 + Math.sin(a * 7 + 0.5) * 0.5) * foldSize * v;
+                    const o = out + fold;
+                    pos.push(p.x + p.nx * o, y + Math.max(0, fold) * 0.35 * v, p.z + p.nz * o);
+                    uv.push(k * repeat, 1 - v * (drop + spread) * 0.8 / 2.6);
+                    if (i < SEG && j < ROWS) {
+                        const n = j * (SEG + 1) + i;
+                        index.push(n, n + SEG + 1, n + 1, n + 1, n + SEG + 1, n + SEG + 2);
+                    }
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+            geo.setIndex(index);
+            geo.computeVertexNormals();
+            return geo;
+        }
+
+        function addMesh(parent, geo, mat, x, y, z) {
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.position.set(x, y, z);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            parent.add(mesh);
+            return mesh;
+        }
+        const matte = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
+
+        const KOTATSU_W = 13.2;
+        const KOTATSU_D = 6.2;
+        const kotatsu = new THREE.Group();
+        kotatsu.position.set(0, TABLE_TOP_Y, 0.7);
+        scene.add(kotatsu);
+
+        (function buildKotatsu() {
+            // 天板（角を丸めた板。上面に木目を貼る）
+            const wood = createWoodTexture();
+            wood.repeat.set(1 / KOTATSU_W, 1 / KOTATSU_D);
+            wood.offset.set(0.5, 0.5);
+            const boardGeo = new THREE.ExtrudeGeometry(roundedRectShape(KOTATSU_W - 0.12, KOTATSU_D - 0.12, 0.45), {
+                depth: 0.18, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 4, curveSegments: 10
+            });
+            const board = addMesh(kotatsu, boardGeo, [
+                new THREE.MeshStandardMaterial({ map: wood, roughness: 0.6 }),
+                matte(0x5f3417, { roughness: 0.6 })
+            ], 0, -0.24, 0);
+            board.rotation.x = -Math.PI / 2;
+
+            // 掛け布団と、すそからのぞく下掛け
+            const drop = TABLE_TOP_Y - FLOOR_Y - 0.28;
+            const cloth = { roughness: 1, side: THREE.DoubleSide };
+            addMesh(kotatsu, createQuiltGeometry(KOTATSU_W - 0.3, KOTATSU_D - 0.3, 1.9, drop - 0.1, 0.16),
+                new THREE.MeshStandardMaterial({ map: createFutonTexture(), ...cloth }), 0, -0.28, 0);
+            // 下掛けは畳に平らに敷く（垂らすと掛け布団を突き抜けて見える）
+            addMesh(kotatsu, createQuiltGeometry(KOTATSU_W - 0.3, KOTATSU_D - 0.3, 2.3, 0, 0.1),
+                new THREE.MeshStandardMaterial({ color: 0x9c8d70, ...cloth }), 0, FLOOR_Y - TABLE_TOP_Y + 0.02, 0);
+
+            // みかんの入ったかご
+            const basket = new THREE.Group();
+            basket.position.set(-5.35, 0, 2.05);
+            kotatsu.add(basket);
+            const wicker = matte(0xa9743a);
+            addMesh(basket, new THREE.CylinderGeometry(0.72, 0.52, 0.3, 28, 1, true), matte(0xa9743a, { side: THREE.DoubleSide }), 0, 0.16, 0);
+            addMesh(basket, new THREE.CylinderGeometry(0.52, 0.52, 0.04, 28), wicker, 0, 0.03, 0);
+            [0.1, 0.2, 0.31].forEach((y, i) => {
+                addMesh(basket, new THREE.TorusGeometry(0.58 + i * 0.07, 0.04, 8, 32), wicker, 0, y, 0).rotation.x = Math.PI / 2;
+            });
+            const peel = matte(0xe07b12, { roughness: 0.6 });
+            const leaf = matte(0x3f6b2a);
+            const addMikan = (parent, x, y, z) => {
+                addMesh(parent, new THREE.SphereGeometry(0.28, 20, 14), peel, x, y, z).scale.y = 0.82;
+                addMesh(parent, new THREE.SphereGeometry(0.05, 8, 6), leaf, x, y + 0.225, z).scale.y = 0.5;
+            };
+            for (let i = 0; i < 5; i++) {
+                const a = i * Math.PI * 2 / 5;
+                addMikan(basket, Math.cos(a) * 0.38, 0.32, Math.sin(a) * 0.38);
+            }
+            addMikan(basket, 0, 0.62, 0);
+            addMikan(kotatsu, -6.1, 0.23, 1.1);
+
+            // 飲みかけの湯のみ
+            const cup = new THREE.Group();
+            cup.position.set(5.0, 0, 2.3);
+            kotatsu.add(cup);
+            const glaze = matte(0x3f6470, { roughness: 0.4, side: THREE.DoubleSide });
+            addMesh(cup, new THREE.CylinderGeometry(0.42, 0.36, 0.06, 28), matte(0x5b3216), 0, 0.03, 0);
+            addMesh(cup, new THREE.CylinderGeometry(0.27, 0.22, 0.56, 28, 1, true), glaze, 0, 0.34, 0);
+            addMesh(cup, new THREE.TorusGeometry(0.265, 0.022, 8, 28), matte(0xd8cfb8), 0, 0.62, 0).rotation.x = Math.PI / 2;
+            addMesh(cup, new THREE.CircleGeometry(0.255, 28), matte(0x7f8f35, { roughness: 0.3 }), 0, 0.53, 0).rotation.x = -Math.PI / 2;
+
+            // テレビのリモコン
+            const remote = new THREE.Group();
+            remote.position.set(5.95, 0, 1.75);
+            remote.rotation.y = 0.35;
+            kotatsu.add(remote);
+            addMesh(remote, new THREE.BoxGeometry(0.4, 0.12, 1.25), matte(0x2b2b2e), 0, 0.07, 0);
+            for (let i = 0; i < 12; i++) {
+                addMesh(remote, new THREE.BoxGeometry(0.08, 0.04, 0.08), matte(i ? 0xb9b9b4 : 0xc0392b),
+                    (i % 3 - 1) * 0.11, 0.14, -0.45 + Math.floor(i / 3) * 0.2);
+            }
+
+            // 座布団（こたつの両わきと、おじいちゃんの下）
+            const addCushion = (color, x, z, size, thickness, rotY) => {
+                const cushion = addMesh(scene, new THREE.SphereGeometry(1, 40, 20), matte(color), x, FLOOR_Y + thickness / 2, z);
+                // 球を四角くつぶして、ふっくらした座布団にする
+                const p = cushion.geometry.attributes.position;
+                const sq = v => Math.sign(v) * Math.pow(Math.abs(v), 0.45);
+                for (let i = 0; i < p.count; i++) {
+                    p.setXYZ(i, sq(p.getX(i)) * size, p.getY(i) * thickness / 2, sq(p.getZ(i)) * size);
+                }
+                cushion.geometry.computeVertexNormals();
+                cushion.rotation.y = rotY;
+            };
+            addCushion(0x4c6240, -10.6, 0.4, 1.35, 0.52, -0.2);
+            addCushion(0x9a6a2a, 10.6, 0.4, 1.35, 0.52, 0.2);
+            addCushion(0x5a4a78, 0, DEALER_Z - 0.1, 1.6, DEALER_SEAT_Y - FLOOR_Y, 0);
+        })();
 
         // --- ディーラー（トメ吉ジイさん / tomekichi_model.js） ---
         const DEALER_SCALE = 5;      // モデルは 1m = 1単位・身長約1.64
-        const DEALER_FEET_Y = -5.15; // 足元の高さ。ももから下はテーブルの下に隠れ、顔と胸が札の上に出る
         const grandpaGroup = new THREE.Group();
-        grandpaGroup.position.set(0, 0.2, -3.6);
+        grandpaGroup.position.set(0, DEALER_SEAT_Y, DEALER_Z); // 原点は座布団の上面。こたつの向こうに正座する
         scene.add(grandpaGroup);
 
         // 場面ごとの動き（モデル内蔵のクリップ）と表情（モーフ）
         // loop は繰り返す区間（秒）。手を上げ下ろしする前後を除き、構えたまま動き続けるようにする
         const DEALER_ACTS = {
-            idle:     { clip: 'Idle',  speed: 1.0, face: {} },
+            idle:     { clip: 'Sit',   speed: 1.0, face: {} },
             showing:  { clip: 'Deal',  speed: 1.3, loop: [0.4, 1.6], face: { grin: 1 } },
             shuffle:  { clip: 'Deal',  speed: 3.0, loop: [0.4, 1.6], face: { grin: 1 } },
             special:  { clip: 'Deal',  speed: 3.6, loop: [0.4, 1.6], face: { crazed: 1 } },
             picking:  { clip: 'Tease', speed: 1.0, loop: [0.85, 2.55], face: { mocking: 1 } },
             jackpot:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], face: { happy: 1, lensFlash: 1, blush: 1 } },
             normal:   { clip: 'Talk',  speed: 1.3, loop: [1.0, 2.0], face: { happy: 1 } },
-            penalty:  { clip: 'Idle',  speed: 1.0, face: { despair: 1, gloom: 1 } }
+            penalty:  { clip: 'Sit',   speed: 1.0, face: { despair: 1, gloom: 1 } }
         };
         // 途中の値だとまだらに見えるモーフは 0 / 1 で切り替える
         const SNAP_MORPHS = new Set(['despair', 'gloom', 'blush', 'lensFlash', 'crazed']);
@@ -390,12 +651,12 @@
         function setupDealer(gltf) {
             const model = gltf.scene;
             model.scale.setScalar(DEALER_SCALE);
-            model.position.y = DEALER_FEET_Y - grandpaGroup.position.y;
 
             const materials = new Set();
             const morphMeshes = [];
             model.traverse(obj => {
                 if (!obj.isMesh) return;
+                obj.castShadow = true;
                 obj.frustumCulled = false; // 骨で動くため、基本姿勢の範囲で消されないようにする
                 materials.add(obj.material);
                 if (obj.morphTargetDictionary) morphMeshes.push(obj);
@@ -427,7 +688,8 @@
             });
 
             grandpaGroup.add(model);
-            dealer = { model, mixer, actions, bones, morphMeshes, current: null, face: {}, slump: 0, shake: 0, nextBlink: 2 };
+            const seiza = createSeizaPose(model);
+            dealer = { model, mixer, actions, bones, seiza, morphMeshes, current: null, face: {}, slump: 0, shake: 0, nextBlink: 2 };
         }
 
         // 骨を、キャラクター基準の軸（X=左右, Y=上下, Z=前後）で追加回転させる
@@ -435,13 +697,42 @@
         const _qModel = new THREE.Quaternion();
         const _qAdd = new THREE.Quaternion();
         const _eAdd = new THREE.Euler();
-        function addBoneRotation(name, x, y, z) {
-            const bone = dealer.bones[name].bone;
+        function rotateBone(model, bone, x, y, z) {
             bone.parent.getWorldQuaternion(_qParent);
-            dealer.model.getWorldQuaternion(_qModel);
+            model.getWorldQuaternion(_qModel);
             _qParent.premultiply(_qModel.invert());
             _qAdd.setFromEuler(_eAdd.set(x, y, z));
             bone.quaternion.premultiply(_qParent).premultiply(_qAdd).premultiply(_qParent.invert());
+        }
+        function addBoneRotation(name, x, y, z) {
+            rotateBone(dealer.model, dealer.bones[name].bone, x, y, z);
+        }
+
+        // 正座の下半身。モデルには椅子に座る動きしかないため、基本姿勢から脚を折って作る。
+        // 腰から下はこの形に固定し、上半身だけをクリップで動かす
+        const SEIZA_HIP_HEIGHT = 0.3; // モデルの単位（m）
+        function createSeizaPose(model) {
+            const deg = THREE.MathUtils.degToRad;
+            const pelvis = model.getObjectByName('pelvis');
+            const hip = pelvis.getWorldPosition(new THREE.Vector3());
+            model.worldToLocal(hip);
+            hip.y = SEIZA_HIP_HEIGHT;
+            pelvis.position.copy(pelvis.parent.worldToLocal(model.localToWorld(hip)));
+            const legs = [];
+            ['l', 'r'].forEach(side => {
+                // ももは前へ倒し、すねは後ろへ折りたたみ、足の甲を下にして寝かせる
+                [['thigh', -50], ['calf', 138], ['foot', 60]].forEach(([part, angle]) => {
+                    const bone = model.getObjectByName(`${part}_${side}`);
+                    rotateBone(model, bone, deg(angle), 0, 0);
+                    legs.push({ bone, quaternion: bone.quaternion.clone() });
+                });
+            });
+            return { pelvis, position: pelvis.position.clone(), quaternion: pelvis.quaternion.clone(), legs };
+        }
+        function applySeizaPose({ pelvis, position, quaternion, legs }) {
+            pelvis.position.copy(position);
+            pelvis.quaternion.copy(quaternion);
+            legs.forEach(leg => leg.bone.quaternion.copy(leg.quaternion));
         }
 
         function currentDealerAct() {
@@ -469,6 +760,7 @@
             // 前フレームで足した回転を戻してから動きを進める
             Object.values(dealer.bones).forEach(b => b.bone.quaternion.copy(b.base));
             dealer.mixer.update(dt);
+            applySeizaPose(dealer.seiza);
             if (act.loop && next.time >= act.loop[1]) next.time -= act.loop[1] - act.loop[0];
             Object.values(dealer.bones).forEach(b => b.base.copy(b.bone.quaternion));
 
@@ -714,6 +1006,7 @@
             return tex;
         }
 
+        const ENVELOPE_TILT = -0.3; // 見下ろすカメラに正面を向けるよう、少し後ろに寝かせる
         function createEnvelopeMesh(amount, design) {
             const geo = new THREE.BoxGeometry(2.1, 3.1, 0.14);
             const sideMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.4, metalness: 0.6 });
@@ -724,6 +1017,7 @@
             const mesh = new THREE.Mesh(geo, materials);
             mesh.castShadow = true;
             mesh.receiveShadow = true;
+            mesh.rotation.x = ENVELOPE_TILT;
 
             mesh.userData = {
                 amount,
@@ -769,24 +1063,66 @@
             const startX = -((total - 1) * spacing) / 2;
             const x = startX + index * spacing;
             // ポケポケ風にゆるやかな円弧で並べる
-            const curveZ = -Math.abs(index - (total - 1) / 2) * 0.35;
+            // 天板の手前寄りに置き、奥のおじいちゃんの顔と胸が見えるようにする
+            const curveZ = 1.7 - Math.abs(index - (total - 1) / 2) * 0.35;
             return { x, y: -0.2, z: curveZ };
         }
 
+        const CAMERA_PITCH = THREE.MathUtils.degToRad(25); // ポチ袋ごしに、座ったおじいちゃんの顔と胸が見える角度
         function updateCameraForCount(count) {
-            const aspect = window.innerWidth / window.innerHeight;
-            const spacing = count >= 5 ? 2.25 : (count === 4 ? 2.55 : 2.8);
-            // 端のポチ袋の左右の幅も含めた全体の横幅（少し余白を持たせる）
-            const totalWidth = (count - 1) * spacing + 2.6;
-            const vFov = THREE.MathUtils.degToRad(camera.fov);
-            // 横幅が確実に収まるカメラ距離を計算
-            const requiredDistForWidth = (totalWidth / 2) / (Math.tan(vFov / 2) * aspect);
-            // 高さ方向にもおじいちゃんとポチ袋が綺麗に収まる最低距離
-            const requiredDistForHeight = 9.8;
-            const baseZ = Math.max(requiredDistForHeight, requiredDistForWidth);
+            fitCamera(count, CAMERA_PITCH);
+            alignBackground(window.innerWidth, window.innerHeight);
+        }
 
-            camera.position.set(0, 1.8, baseZ);
-            camera.lookAt(0, -0.1, 0);
+        // 画面に必ず収めたい範囲：おじいちゃんの上げた手、ポチ袋の列、天板の手前の角
+        function fitCamera(count, pitch) {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const halfRow = getSlotTransform(count - 1, count).x + 1.3;
+            const points = [
+                [-halfRow, 1.4, 1.2], [halfRow, 1.4, 1.2],
+                [-halfRow, TABLE_TOP_Y, 1.7], [halfRow, TABLE_TOP_Y, 1.7],
+                [0, TABLE_TOP_Y, 3.6],
+                [-2, DEALER_SEAT_Y + 8.0, DEALER_Z], [2, DEALER_SEAT_Y + 8.0, DEALER_Z]
+            ].map(p => new THREE.Vector3(...p));
+
+            // 上のスコア表示と、下のボタン・メッセージを避けた範囲（-1〜1 の画面座標）
+            const top = 1 - 2 * (w < 640 ? 76 : 6) / h;
+            const bottom = -1 + 2 * 138 / h;
+
+            // 見下ろし角を保ったまま、全部が収まるところまで距離と中心を詰める
+            const back = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
+            const up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch));
+            const target = new THREE.Vector3(0, 0, -3);
+            const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+            let dist = 24;
+            for (let i = 0; i < 40; i++) {
+                camera.position.copy(target).addScaledVector(back, dist);
+                camera.lookAt(target);
+                camera.updateMatrixWorld();
+                let minY = Infinity, maxY = -Infinity, maxX = 0;
+                points.forEach(p => {
+                    const q = p.clone().project(camera);
+                    minY = Math.min(minY, q.y);
+                    maxY = Math.max(maxY, q.y);
+                    maxX = Math.max(maxX, Math.abs(q.x));
+                });
+                target.addScaledVector(up, ((minY + maxY) / 2 - (top + bottom) / 2) * tanHalf * dist);
+                dist *= Math.max(maxX, (maxY - minY) / (top - bottom));
+            }
+            camera.position.copy(target).addScaledVector(back, dist);
+            camera.lookAt(target);
+            camera.updateMatrixWorld();
+        }
+
+        // 背景画像の「畳と奥の壁の境目」を 3D の床の奥に重ね、おじいちゃんが畳に立って見えるようにする
+        const BG_ASPECT = 1512 / 2688;
+        const BG_FLOOR_LINE = 0.617; // 画像の上端から境目までの割合
+        function alignBackground(w, h) {
+            const lineY = (1 - new THREE.Vector3(0, FLOOR_Y, ROOM_BACK_Z).project(camera).y) / 2 * h;
+            const bgH = Math.max(w / BG_ASPECT, h, lineY / BG_FLOOR_LINE, (h - lineY) / (1 - BG_FLOOR_LINE));
+            document.body.style.backgroundSize = `${bgH * BG_ASPECT}px ${bgH}px`;
+            document.body.style.backgroundPosition = `50% ${lineY - bgH * BG_FLOOR_LINE}px`;
         }
 
         // ==========================================
@@ -829,7 +1165,8 @@
 
                 const mesh = createEnvelopeMesh(selectedAmounts[i], roundDesign);
                 // おじいちゃんの手元から飛び出してくる初期位置
-                mesh.position.set(0, 0.2, -2.2);
+                mesh.position.set(0, 0.6, DEALER_Z + 2.4); // 体にめり込まないよう手より前から、小さく出す
+                mesh.scale.setScalar(0.3);
                 mesh.rotation.y = Math.PI;
                 mesh.userData.slot = i;
                 mesh.userData.targetPos.set(pos.x, pos.y, pos.z);
@@ -864,7 +1201,7 @@
 
                     // 空へ舞い上げて高速回転
                     envelopes.forEach(mesh => {
-                        mesh.userData.targetPos.set(0, 1.2, 0.5);
+                        mesh.userData.targetPos.set(0, 1.2, 1.7);
                         mesh.userData.targetRotY = 0; // 裏面が見えないように表向きのまま固定
                     });
                     await sleep(650);
@@ -886,7 +1223,7 @@
 
                     // 中央に一瞬で集結（裏返さず表向きのまま）
                     envelopes.forEach(mesh => {
-                        mesh.userData.targetPos.set(0, -0.2, 1.2);
+                        mesh.userData.targetPos.set(0, -0.2, 2.6);
                         mesh.userData.targetRotY = 0; // 裏面が見えないように表向きのまま固定
                     });
                     await sleep(320);
@@ -995,15 +1332,15 @@
             const isPenalty = amount < 0;
             lastOutcome = isPenalty ? 'penalty' : (isJackpot ? 'jackpot' : 'normal');
 
-            // 選んだ袋をテーブルにめり込まない高さに保ちつつ、少し左に寄せてズーム（奥のおじいちゃんの反応がしっかり見えるように）
+            // 選んだ袋は手前に出して大きく見せ、残りは小さく下げる（奥のおじいちゃんの全身が見えるように）
             envelopes.forEach(mesh => {
                 if (mesh === pickedMesh) {
-                    mesh.userData.targetPos.set(-1.35, -0.45, 3.0);
+                    mesh.userData.targetPos.set(slotPositions[mesh.userData.slot].x * 0.75, 0, 2.9);
                     mesh.userData.targetRotY = Math.PI;
-                    mesh.userData.targetScale = 1.0;
+                    mesh.userData.targetScale = 1.12;
                 } else {
                     mesh.userData.targetScale = 0.72;
-                    mesh.userData.targetPos.y = -0.9;
+                    mesh.userData.targetPos.y = -0.68; // 天板に立つ高さ
                     mesh.userData.targetPos.z -= 1.5;
                 }
             });
@@ -1143,9 +1480,7 @@
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
-            if (envelopes.length > 0) {
-                updateCameraForCount(envelopes.length);
-            }
+            updateCameraForCount(envelopes.length || 5);
         });
 
         // ==========================================
@@ -1168,35 +1503,35 @@
             if (gamePhase === 'shuffling') {
                 // リズミカルに弾む体＆小気味いいツイスト
                 const beat = Math.abs(Math.sin(t * 14));
-                grandpaGroup.position.y = 0.2 + beat * 0.22;
+                grandpaGroup.position.y = DEALER_SEAT_Y + beat * 0.1;
                 grandpaGroup.rotation.y = Math.sin(t * 7) * 0.18;
-                grandpaGroup.rotation.z = Math.sin(t * 14) * 0.04;
+                grandpaGroup.rotation.z = Math.sin(t * 14) * 0.025;
             } else if (gamePhase === 'picking') {
                 // 「さあ、どれかな？」と軽快に誘うキメのポーズ＆小さなバウンド
-                grandpaGroup.position.y = 0.2 + Math.abs(Math.sin(t * 4.5)) * 0.1;
+                grandpaGroup.position.y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 4.5)) * 0.04;
                 grandpaGroup.rotation.y += (Math.sin(t * 2.2) * 0.08 - grandpaGroup.rotation.y) * 0.12;
                 grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.12;
             } else if (gamePhase === 'revealed') {
-                // 結果に応じたおじいちゃんのリアクション（袋の奥でしっかり見える高さに配置）
+                // 結果に応じたおじいちゃんのリアクション（座布団に座ったまま、はねるときだけ浮かせる）
                 if (lastOutcome === 'jackpot') {
-                    // 大あたり：ピョンピョン跳ねて万歳！
-                    grandpaGroup.position.y = 0.3 + Math.abs(Math.sin(t * 11)) * 0.3; // 上げた手が画面から切れない高さ
+                    // 大あたり：座ったまま跳ねて万歳！
+                    grandpaGroup.position.y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 11)) * 0.25;
                     grandpaGroup.rotation.y += (Math.sin(t * 5.5) * 0.14 - grandpaGroup.rotation.y) * 0.15;
-                    grandpaGroup.rotation.z += (Math.sin(t * 11) * 0.06 - grandpaGroup.rotation.z) * 0.15;
+                    grandpaGroup.rotation.z += (Math.sin(t * 11) * 0.03 - grandpaGroup.rotation.z) * 0.15;
                 } else if (lastOutcome === 'penalty') {
-                    // マイナス：ガックリ沈みこむ
-                    grandpaGroup.position.y += (0.05 - grandpaGroup.position.y) * 0.12;
+                    // マイナス：ガックリ（沈みこみは updateDealer の骨の動きで見せる）
+                    grandpaGroup.position.y += (DEALER_SEAT_Y - grandpaGroup.position.y) * 0.3;
                     grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.12;
-                    grandpaGroup.rotation.z += (Math.sin(t * 12) * 0.07 - grandpaGroup.rotation.z) * 0.15;
+                    grandpaGroup.rotation.z += (Math.sin(t * 12) * 0.03 - grandpaGroup.rotation.z) * 0.15;
                 } else {
                     // ふつう：軽快にリズムをとる
-                    grandpaGroup.position.y = 0.45 + Math.abs(Math.sin(t * 8)) * 0.18;
+                    grandpaGroup.position.y = DEALER_SEAT_Y + Math.abs(Math.sin(t * 8)) * 0.08;
                     grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.15;
                     grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.15;
                 }
             } else {
-                // 待機・チラ見せ時は軽やかなアイドリング
-                grandpaGroup.position.y = 0.2 + Math.sin(t * 2.8) * 0.08;
+                // 待機・チラ見せ時は静かに座る（体の動きはクリップ側）
+                grandpaGroup.position.y += (DEALER_SEAT_Y - grandpaGroup.position.y) * 0.3;
                 grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.1;
                 grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.1;
             }
@@ -1233,6 +1568,7 @@
             renderer.render(scene, camera);
         }
 
+        updateCameraForCount(5);
         window.onload = function () {
             animate();
         };
