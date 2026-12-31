@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>お年玉ゲットゲーム (フル3D版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js (効果音) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Cinzel (英数字) & Shippori Mincho (和モダン・日本語) -->
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Shippori+Mincho:wght@700;800&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Cinzel', 'Shippori Mincho', serif;
+            background: radial-gradient(circle at 50% 30%, #d97706 0%, #991b1b 55%, #450a0a 100%);
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 1.25rem;
+        }
+        .interactive {
+            pointer-events: auto;
+        }
+        .btn-gold {
+            background: linear-gradient(135deg, #fef08a 0%, #eab308 55%, #ca8a04 100%);
+            color: #422006;
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 8px 24px rgba(234, 179, 8, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+            transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+        }
+        .btn-gold:hover {
+            filter: brightness(1.06);
+            box-shadow: 0 10px 28px rgba(234, 179, 8, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+        }
+        .btn-gold:active {
+            transform: scale(0.97);
+            box-shadow: 0 4px 12px rgba(234, 179, 8, 0.3);
+        }
+        .glass-panel {
+            background: rgba(18, 6, 6, 0.48);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(253, 224, 71, 0.28);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+        .hud-pill {
+            background: rgba(15, 5, 5, 0.55);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(253, 224, 71, 0.25);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+        }
+        .gold-text {
+            background: linear-gradient(180deg, #fef9c3 0%, #facc15 60%, #d97706 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .item-btn {
+            background: rgba(15, 5, 5, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(253, 224, 71, 0.35);
+            color: #fef9c3;
+            transition: all 0.15s ease;
+        }
+        .item-btn:hover:not(:disabled) {
+            background: rgba(234, 179, 8, 0.25);
+            border-color: rgba(253, 224, 71, 0.8);
+            transform: translateY(-2px);
+        }
+        .item-btn.active {
+            background: linear-gradient(135deg, #facc15 0%, #ca8a04 100%);
+            color: #422006;
+            border-color: #ffffff;
+            box-shadow: 0 0 20px rgba(250, 204, 21, 0.65);
+            transform: scale(1.05);
+        }
+        .item-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3Dキャンバス -->
+    <div id="canvas-container"></div>
+
+    <!-- UIオーバーレイ -->
+    <div id="ui-layer">
+        <!-- 上部ヘッダー（スコア・ラウンド） -->
+        <div class="flex items-center justify-between w-full max-w-4xl mx-auto gap-3">
+            <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
+                <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">ROUND</span>
+                <span class="text-lg sm:text-2xl font-black tracking-tight"><span id="round-display">1</span><span class="text-xs sm:text-sm text-white/50 ml-1">/ 10</span></span>
+            </div>
+            <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
+                <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">TOTAL</span>
+                <span class="text-xl sm:text-3xl font-black tracking-tight gold-text"><span id="score-display">0</span></span>
+                <span class="text-xs sm:text-sm text-white/70 font-bold">円</span>
+            </div>
+        </div>
+
+        <!-- 中央：スタート画面 -->
+        <div id="start-screen" class="interactive my-auto mx-auto text-center max-w-sm w-full glass-panel rounded-3xl p-8 sm:p-10">
+            <div class="inline-block px-3 py-1 rounded-full border border-yellow-300/30 bg-yellow-300/10 text-yellow-200 text-xs font-bold tracking-widest mb-4">
+                3D OTOSHIDAMA CHALLENGE
+            </div>
+            <h1 class="text-3xl sm:text-4xl font-black gold-text tracking-tight leading-tight mb-4">
+                お年玉ゲット<br>チャレンジ
+            </h1>
+            <p class="text-white/80 text-sm mb-8 leading-relaxed">
+                おじいちゃんディーラーが配るポチ袋から<br>
+                大金を見つけ出そう。<br>
+                <span class="inline-block mt-2 text-rose-300 text-xs font-bold">※ 4回目からはマイナス袋が混ざります</span>
+            </p>
+            <button id="start-btn" class="btn-gold w-full py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer">
+                ゲームスタート
+            </button>
+        </div>
+
+        <!-- 中央：リザルト画面 -->
+        <div id="result-screen" class="hidden interactive my-auto mx-auto text-center max-w-sm w-full glass-panel rounded-3xl p-8 sm:p-10">
+            <div class="inline-block px-3 py-1 rounded-full border border-yellow-300/30 bg-yellow-300/10 text-yellow-200 text-xs font-bold tracking-widest mb-3">
+                RESULT
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-black text-white mb-2">最終スコア</h2>
+            <div class="text-4xl sm:text-5xl font-black gold-text my-4">
+                <span id="final-score">0</span><span class="text-xl text-white/80 ml-1">円</span>
+            </div>
+            <p id="rank-message" class="text-yellow-100 text-sm font-bold mb-8"></p>
+            <button id="restart-btn" class="btn-gold w-full py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer">
+                もういちど あそぶ
+            </button>
+        </div>
+
+        <!-- 下部メッセージエリア＆アイテム＆次へボタン -->
+        <div class="flex flex-col items-center gap-3 w-full max-w-xl mx-auto mb-2">
+            <!-- アイテムバー（選択フェーズで表示） -->
+            <div id="item-bar" class="hidden interactive flex items-center justify-center gap-3">
+                <button id="item-peek-btn" class="item-btn rounded-full px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-lg">
+                    <span class="text-base">🔍</span>
+                    <span>虫眼鏡</span>
+                    <span id="peek-count" class="bg-yellow-400/25 border border-yellow-300/40 rounded-full px-2 py-0.5 text-[11px]">2</span>
+                </button>
+                <button id="item-double-btn" class="item-btn rounded-full px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-lg">
+                    <span class="text-base">✨</span>
+                    <span>倍プッシュ</span>
+                    <span id="double-count" class="bg-yellow-400/25 border border-yellow-300/40 rounded-full px-2 py-0.5 text-[11px]">2</span>
+                </button>
+            </div>
+            <div id="message-area" class="hud-pill rounded-full px-6 py-2.5 text-white/95 font-bold text-sm sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
+                スタートボタンを押してね
+            </div>
+            <button id="next-btn" class="hidden interactive btn-gold px-10 py-3 rounded-full text-base font-black tracking-wider cursor-pointer">
+                つぎへすすむ →
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. ゲーム定数・状態管理
+        // ==========================================
+        const TOTAL_ROUNDS = 10;
+        const AMOUNTS_POOL = [100, 300, 500, 1000, 2000, 3000, 5000, 10000];
+        const PENALTY_POOL = [-500, -1000, -2000, -3000];
+        const ENVELOPE_DESIGNS = [
+            { color1: '#ef4444', color2: '#991b1b', icon: '🎍', name: 'まつ' },
+            { color1: '#f97316', color2: '#9a3412', icon: '🌅', name: 'あさひ' },
+            { color1: '#ec4899', color2: '#9d174d', icon: '🌸', name: 'さくら' },
+            { color1: '#8b5cf6', color2: '#5b21b6', icon: '🗻', name: 'ふじ' },
+            { color1: '#10b981', color2: '#065f46', icon: '🐢', name: 'かめ' }
+        ];
+
+        let currentRound = 1;
+        let totalScore = 0;
+        let gamePhase = 'idle'; // 'idle' | 'showing' | 'shuffling' | 'picking' | 'revealed' | 'result'
+        let envelopes = [];
+        let slotPositions = [];
+        let confettiParticles = [];
+        let synth = null;
+        let lastOutcome = 'normal'; // 'jackpot' | 'normal' | 'penalty'
+
+        // アイテム状態
+        let peekUses = 2;
+        let doubleUses = 2;
+        let activeItem = null; // null | 'peek' | 'double'
+
+        // DOM要素
+        const container = document.getElementById('canvas-container');
+        const roundDisplay = document.getElementById('round-display');
+        const scoreDisplay = document.getElementById('score-display');
+        const messageArea = document.getElementById('message-area');
+        const startScreen = document.getElementById('start-screen');
+        const resultScreen = document.getElementById('result-screen');
+        const finalScoreEl = document.getElementById('final-score');
+        const rankMessageEl = document.getElementById('rank-message');
+        const startBtn = document.getElementById('start-btn');
+        const restartBtn = document.getElementById('restart-btn');
+        const nextBtn = document.getElementById('next-btn');
+        const itemBar = document.getElementById('item-bar');
+        const itemPeekBtn = document.getElementById('item-peek-btn');
+        const itemDoubleBtn = document.getElementById('item-double-btn');
+        const peekCountEl = document.getElementById('peek-count');
+        const doubleCountEl = document.getElementById('double-count');
+
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+        const shuffle = (arr) => {
+            const a = [...arr];
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        };
+
+        // ==========================================
+        // 2. サウンド (Tone.js)
+        // ==========================================
+        function initSound() {
+            if (!synth && window.Tone) {
+                try {
+                    Tone.start();
+                    synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                    synth.volume.value = -8;
+                } catch (e) {}
+            }
+        }
+        function playFlipSound() {
+            if (!synth) return;
+            try { synth.triggerAttackRelease("C5", "16n"); } catch (e) {}
+        }
+        function playShuffleSound() {
+            if (!synth) return;
+            try { synth.triggerAttackRelease("G4", "32n"); } catch (e) {}
+        }
+        function playWinSound(isJackpot) {
+            if (!synth) return;
+            try {
+                const now = Tone.now();
+                if (isJackpot) {
+                    synth.triggerAttackRelease("C5", "8n", now);
+                    synth.triggerAttackRelease("E5", "8n", now + 0.1);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.2);
+                    synth.triggerAttackRelease("C6", "4n", now + 0.3);
+                } else {
+                    synth.triggerAttackRelease("E5", "8n", now);
+                    synth.triggerAttackRelease("G5", "4n", now + 0.1);
+                }
+            } catch (e) {}
+        }
+        function playPenaltySound() {
+            if (!synth) return;
+            try {
+                const now = Tone.now();
+                synth.triggerAttackRelease("E3", "8n", now);
+                synth.triggerAttackRelease("C3", "4n", now + 0.15);
+            } catch (e) {}
+        }
+        function updateItemUI() {
+            peekCountEl.textContent = peekUses;
+            doubleCountEl.textContent = doubleUses;
+            itemPeekBtn.disabled = peekUses <= 0;
+            itemDoubleBtn.disabled = doubleUses <= 0;
+            itemPeekBtn.classList.toggle('active', activeItem === 'peek');
+            itemDoubleBtn.classList.toggle('active', activeItem === 'double');
+        }
+        // ==========================================
+        // 3. Three.js シーン構築
+        // ==========================================
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x9a3412, 0.018);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 1.8, 10.5);
+        camera.lookAt(0, 0, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
+
+        // ライティング（白飛びを抑えた、温かみのあるちょうど良い明るさ）
+        const ambientLight = new THREE.AmbientLight(0xfff1f2, 0.55);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.85);
+        dirLight.position.set(4, 10, 8);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 1024;
+        dirLight.shadow.mapSize.height = 1024;
+        scene.add(dirLight);
+
+        const rimLight = new THREE.PointLight(0xf59e0b, 0.75, 22);
+        rimLight.position.set(-5, 4, 2);
+        scene.add(rimLight);
+
+        const frontLight = new THREE.DirectionalLight(0xffe4e6, 0.25);
+        frontLight.position.set(0, 2, 10);
+        scene.add(frontLight);
+
+        // テーブル（床）
+        const floorGeo = new THREE.CylinderGeometry(12, 12, 0.5, 48);
+        const floorMat = new THREE.MeshStandardMaterial({
+            color: 0x047857, // 落ち着いた深い和風グリーン
+            roughness: 0.85,
+            metalness: 0.08
+        });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.position.y = -2.4;
+        floor.receiveShadow = true;
+        scene.add(floor);
+
+        // テーブルの金縁
+        const rimGeo = new THREE.TorusGeometry(11.8, 0.25, 16, 64);
+        const rimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.7 });
+        const tableRim = new THREE.Mesh(rimGeo, rimMat);
+        tableRim.rotation.x = Math.PI / 2;
+        tableRim.position.y = -2.15;
+        scene.add(tableRim);
+
+        // --- 3Dのおじいちゃん（ポーカーディーラー風） ---
+        const grandpaGroup = new THREE.Group();
+        grandpaGroup.position.set(0, 0.2, -3.6);
+        scene.add(grandpaGroup);
+
+        // 体（赤いちゃんちゃんこ＋着物）
+        const bodyGeo = new THREE.CylinderGeometry(1.1, 1.5, 2.8, 16);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
+        const body = new THREE.Mesh(bodyGeo, bodyMat);
+        body.position.y = -0.8;
+        grandpaGroup.add(body);
+
+        // 頭
+        const headGeo = new THREE.SphereGeometry(0.95, 24, 24);
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.6 });
+        const head = new THREE.Mesh(headGeo, skinMat);
+        head.position.y = 1.25;
+        grandpaGroup.add(head);
+
+        // 白髪
+        const hairGeo = new THREE.SphereGeometry(0.98, 24, 24, 0, Math.PI * 2, 0, Math.PI * 0.52);
+        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.8 });
+        const hair = new THREE.Mesh(hairGeo, whiteMat);
+        hair.position.set(0, 1.32, -0.05);
+        hair.rotation.x = -0.25;
+        grandpaGroup.add(hair);
+
+        // 白いひげ
+        const beardGeo = new THREE.ConeGeometry(0.45, 0.9, 12);
+        const beard = new THREE.Mesh(beardGeo, whiteMat);
+        beard.position.set(0, 0.45, 0.85);
+        beard.rotation.x = Math.PI;
+        grandpaGroup.add(beard);
+
+        // 丸メガネ
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.2 });
+        const ringGeo = new THREE.TorusGeometry(0.22, 0.035, 8, 24);
+        const leftGlass = new THREE.Mesh(ringGeo, glassMat);
+        leftGlass.position.set(-0.32, 1.28, 0.88);
+        grandpaGroup.add(leftGlass);
+        const rightGlass = new THREE.Mesh(ringGeo, glassMat);
+        rightGlass.position.set(0.32, 1.28, 0.88);
+        grandpaGroup.add(rightGlass);
+
+        // ディーラーの両手
+        const handGeo = new THREE.SphereGeometry(0.32, 16, 16);
+        const leftHand = new THREE.Mesh(handGeo, skinMat);
+        leftHand.position.set(-1.35, -0.5, 1.2);
+        grandpaGroup.add(leftHand);
+
+        const rightHand = new THREE.Mesh(handGeo, skinMat);
+        rightHand.position.set(1.35, -0.5, 1.2);
+        grandpaGroup.add(rightHand);
+
+        // 背景に舞う金色のキラキラ粒子
+        const particleCount = 120;
+        const pGeo = new THREE.BufferGeometry();
+        const pPositions = new Float32Array(particleCount * 3);
+        for (let i = 0; i < particleCount * 3; i += 3) {
+            pPositions[i] = (Math.random() - 0.5) * 24;
+            pPositions[i + 1] = Math.random() * 12 - 2;
+            pPositions[i + 2] = (Math.random() - 0.5) * 16 - 3;
+        }
+        pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+        const pMat = new THREE.PointsMaterial({ color: 0xfde047, size: 0.14, transparent: true, opacity: 0.7 });
+        const ambientParticles = new THREE.Points(pGeo, pMat);
+        scene.add(ambientParticles);
+
+        // ==========================================
+        // 4. ポチ袋テクスチャ生成（表＆お札・硬貨の裏面）
+        // ==========================================
+        function createFrontTexture(design) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 768;
+            const ctx = c.getContext('2d');
+
+            // グラデーション背景
+            const grad = ctx.createLinearGradient(0, 0, 512, 768);
+            grad.addColorStop(0, design.color1);
+            grad.addColorStop(1, design.color2);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 768);
+
+            // 金の枠線
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 20;
+            ctx.strokeRect(24, 24, 464, 720);
+
+            // 上部の封筒のフタ線
+            ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.moveTo(24, 150);
+            ctx.lineTo(256, 250);
+            ctx.lineTo(488, 150);
+            ctx.stroke();
+
+            // 水引の帯
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(0, 320, 512, 24);
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(256, 332, 48, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#b91c1c';
+            ctx.lineWidth = 8;
+            ctx.stroke();
+
+            // 文字「おとしだま」
+            ctx.fillStyle = '#fffdf5';
+            ctx.font = '800 72px "Shippori Mincho", serif';
+            ctx.textAlign = 'center';
+            ctx.shadowColor = 'rgba(0,0,0,0.4)';
+            ctx.shadowBlur = 10;
+            ctx.fillText('おとしだま', 256, 230);
+
+            // アイコン
+            ctx.shadowBlur = 0;
+            ctx.font = '180px sans-serif';
+            ctx.fillText(design.icon, 256, 560);
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createBackTexture(amount) {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 768;
+            const ctx = c.getContext('2d');
+            const isJackpot = amount >= 5000;
+            const isPenalty = amount < 0;
+
+            // 背景
+            const grad = ctx.createLinearGradient(0, 0, 512, 768);
+            if (isPenalty) {
+                grad.addColorStop(0, '#4c1d95');
+                grad.addColorStop(1, '#1e1b4b');
+            } else if (isJackpot) {
+                grad.addColorStop(0, '#fef08a');
+                grad.addColorStop(0.5, '#fbbf24');
+                grad.addColorStop(1, '#f59e0b');
+            } else {
+                grad.addColorStop(0, '#fffdf5');
+                grad.addColorStop(1, '#fef3c7');
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 512, 768);
+
+            // 枠線
+            ctx.strokeStyle = isPenalty ? '#c084fc' : (isJackpot ? '#ef4444' : '#f59e0b');
+            ctx.lineWidth = 22;
+            ctx.strokeRect(24, 24, 464, 720);
+
+            // 見出し
+            ctx.fillStyle = isPenalty ? '#f87171' : (isJackpot ? '#b91c1c' : '#b45309');
+            ctx.font = '800 56px "Shippori Mincho", serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(isPenalty ? '⚠️ ざんねん…' : (isJackpot ? '✨ 大あたり！ ✨' : 'はいってる おかね'), 256, 125);
+
+            // お札描画ヘルパー
+            function drawBill(x, y, w, h, bgColor, borderColor, label) {
+                ctx.fillStyle = bgColor;
+                ctx.fillRect(x, y, w, h);
+                ctx.strokeStyle = borderColor;
+                ctx.lineWidth = 8;
+                ctx.strokeRect(x, y, w, h);
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(x + w / 2, y + h / 2, h * 0.34, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = borderColor;
+                ctx.font = '900 44px "Cinzel", serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, x + w / 2, y + h / 2 + 2);
+                ctx.textBaseline = 'alphabetic';
+            }
+
+            // 硬貨描画ヘルパー
+            function drawCoin(cx, cy, r, bgColor, borderColor, textColor, label) {
+                ctx.fillStyle = bgColor;
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = borderColor;
+                ctx.lineWidth = 14;
+                ctx.stroke();
+                ctx.fillStyle = textColor;
+                ctx.font = `900 ${Math.round(r * 0.65)}px "Cinzel", serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, cx, cy + 4);
+                ctx.textBaseline = 'alphabetic';
+            }
+
+            // 金額に応じたお札・硬貨の描画
+            if (amount === 10000) {
+                drawBill(66, 260, 380, 190, '#d9a066', '#78350f', '10000');
+            } else if (amount === 5000) {
+                drawBill(66, 260, 380, 190, '#c084fc', '#581c87', '5000');
+            } else if (amount === 3000) {
+                drawBill(86, 185, 340, 145, '#60a5fa', '#1e3a8a', '1000');
+                drawBill(86, 305, 340, 145, '#60a5fa', '#1e3a8a', '1000');
+                drawBill(86, 425, 340, 145, '#60a5fa', '#1e3a8a', '1000');
+            } else if (amount === 2000) {
+                drawBill(76, 200, 360, 160, '#60a5fa', '#1e3a8a', '1000');
+                drawBill(76, 385, 360, 160, '#60a5fa', '#1e3a8a', '1000');
+            } else if (amount === 1000) {
+                drawBill(66, 260, 380, 190, '#60a5fa', '#1e3a8a', '1000');
+            } else if (amount === 500) {
+                drawCoin(256, 360, 125, '#fde047', '#ca8a04', '#713f12', '500');
+            } else if (amount === 300) {
+                drawCoin(156, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
+                drawCoin(256, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
+                drawCoin(356, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
+            } else if (amount === 100) {
+                drawCoin(256, 360, 115, '#f8fafc', '#94a3b8', '#1e293b', '100');
+            } else if (isPenalty) {
+                ctx.font = '200px sans-serif';
+                ctx.fillText('💸', 256, 420);
+            }
+
+            // 金額テキスト
+            ctx.fillStyle = isPenalty ? '#fca5a5' : '#dc2626';
+            ctx.font = '900 84px "Cinzel", "Shippori Mincho", serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(amount.toLocaleString() + '円', 256, 665);
+
+            const tex = new THREE.CanvasTexture(c);
+            tex.anisotropy = 4;
+            return tex;
+        }
+
+        function createEnvelopeMesh(amount, design) {
+            const geo = new THREE.BoxGeometry(2.1, 3.1, 0.14);
+            const sideMat = new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.4, metalness: 0.6 });
+            const frontMat = new THREE.MeshStandardMaterial({ map: createFrontTexture(design), roughness: 0.5 });
+            const backMat = new THREE.MeshStandardMaterial({ map: createBackTexture(amount), roughness: 0.5 });
+
+            const materials = [sideMat, sideMat, sideMat, sideMat, frontMat, backMat];
+            const mesh = new THREE.Mesh(geo, materials);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+
+            mesh.userData = {
+                amount,
+                isJackpot: amount >= 5000,
+                isDoubled: false,
+                isPeeked: false,
+                slot: 0,
+                targetPos: new THREE.Vector3(0, 0, 0),
+                targetRotY: 0,
+                targetScale: 1
+            };
+            return mesh;
+        }
+
+        // 3D紙吹雪
+        function spawn3DConfetti(count) {
+            const colors = [0xfde047, 0xef4444, 0xec4899, 0x3b82f6, 0x10b981, 0xffffff];
+            const geo = new THREE.PlaneGeometry(0.22, 0.12);
+            for (let i = 0; i < count; i++) {
+                const mat = new THREE.MeshBasicMaterial({
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    side: THREE.DoubleSide
+                });
+                const p = new THREE.Mesh(geo, mat);
+                p.position.set(0, 0.8, 3.2);
+                p.userData = {
+                    vx: (Math.random() - 0.5) * 0.25,
+                    vy: Math.random() * 0.22 + 0.08,
+                    vz: (Math.random() - 0.5) * 0.25,
+                    rx: Math.random() * 0.2,
+                    ry: Math.random() * 0.2
+                };
+                scene.add(p);
+                confettiParticles.push(p);
+            }
+        }
+
+        // ==========================================
+        // 5. レイアウト・カメラ計算
+        // ==========================================
+        function getSlotTransform(index, total) {
+            const spacing = total >= 5 ? 2.25 : (total === 4 ? 2.55 : 2.8);
+            const startX = -((total - 1) * spacing) / 2;
+            const x = startX + index * spacing;
+            // ポケポケ風にゆるやかな円弧で並べる
+            const curveZ = -Math.abs(index - (total - 1) / 2) * 0.35;
+            return { x, y: -0.2, z: curveZ };
+        }
+
+        function updateCameraForCount(count) {
+            const aspect = window.innerWidth / window.innerHeight;
+            const spacing = count >= 5 ? 2.25 : (count === 4 ? 2.55 : 2.8);
+            // 端のポチ袋の左右の幅も含めた全体の横幅（少し余白を持たせる）
+            const totalWidth = (count - 1) * spacing + 2.6;
+            const vFov = THREE.MathUtils.degToRad(camera.fov);
+            // 横幅が確実に収まるカメラ距離を計算
+            const requiredDistForWidth = (totalWidth / 2) / (Math.tan(vFov / 2) * aspect);
+            // 高さ方向にもおじいちゃんとポチ袋が綺麗に収まる最低距離
+            const requiredDistForHeight = 9.8;
+            const baseZ = Math.max(requiredDistForHeight, requiredDistForWidth);
+
+            camera.position.set(0, 1.8, baseZ);
+            camera.lookAt(0, -0.1, 0);
+        }
+
+        // ==========================================
+        // 6. ラウンド進行・演出ロジック
+        // ==========================================
+        function clearEnvelopes() {
+            envelopes.forEach(mesh => scene.remove(mesh));
+            envelopes = [];
+        }
+
+        async function startRound() {
+            clearEnvelopes();
+            nextBtn.classList.add('hidden');
+            itemBar.classList.add('hidden');
+            activeItem = null;
+            updateItemUI();
+            roundDisplay.textContent = currentRound;
+
+            const count = 3 + Math.floor(Math.random() * 3); // 3〜5枚
+            updateCameraForCount(count);
+
+            // 金額を決定（4回目以降はマイナス袋を1枚混ぜる）
+            let selectedAmounts = [];
+            if (currentRound >= 4) {
+                const penalty = PENALTY_POOL[Math.floor(Math.random() * PENALTY_POOL.length)];
+                selectedAmounts.push(penalty);
+                const positives = shuffle(AMOUNTS_POOL).slice(0, count - 1);
+                selectedAmounts = shuffle([...selectedAmounts, ...positives]);
+            } else {
+                selectedAmounts = shuffle(AMOUNTS_POOL).slice(0, count);
+            }
+
+            // このラウンドは全袋おなじデザインに統一（純粋に動きを追うゲームにするため）
+            const roundDesign = ENVELOPE_DESIGNS[Math.floor(Math.random() * ENVELOPE_DESIGNS.length)];
+
+            slotPositions = [];
+            for (let i = 0; i < count; i++) {
+                const pos = getSlotTransform(i, count);
+                slotPositions.push(pos);
+
+                const mesh = createEnvelopeMesh(selectedAmounts[i], roundDesign);
+                // おじいちゃんの手元から飛び出してくる初期位置
+                mesh.position.set(0, 0.2, -3.2);
+                mesh.rotation.y = Math.PI;
+                mesh.userData.slot = i;
+                mesh.userData.targetPos.set(pos.x, pos.y, pos.z);
+                mesh.userData.targetRotY = Math.PI; // 最初は裏向き（金額がチラッと見える）
+                scene.add(mesh);
+                envelopes.push(mesh);
+            }
+
+            gamePhase = 'showing';
+            messageArea.textContent = '金額をよくおぼえてね！';
+            playFlipSound();
+            await sleep(2200);
+
+            // 一斉に裏返ってシャッフル準備
+            envelopes.forEach(mesh => {
+                mesh.userData.targetRotY = 0;
+            });
+            playFlipSound();
+            await sleep(600);
+
+            // シャッフル（高速化＋時々おじいちゃんのド派手な必殺技！）
+            gamePhase = 'shuffling';
+            const useSpecial = currentRound >= 2 && Math.random() < 0.55;
+
+            if (useSpecial) {
+                const isTornado = Math.random() < 0.5;
+                if (isTornado) {
+                    messageArea.textContent = '🌪️ おじいちゃんの必殺！竜巻シャッフル！！';
+                    spawn3DConfetti(55);
+                    playWinSound(true);
+
+                    // 空へ舞い上げて高速回転
+                    envelopes.forEach(mesh => {
+                        mesh.userData.targetPos.set(0, 1.2, 0.5);
+                        mesh.userData.targetRotY = 0; // 裏面が見えないように表向きのまま固定
+                    });
+                    await sleep(650);
+
+                    // 全スロットをランダムに総入れ替え
+                    const newSlots = shuffle([...Array(envelopes.length).keys()]);
+                    envelopes.forEach((mesh, i) => {
+                        mesh.userData.slot = newSlots[i];
+                        const p = slotPositions[mesh.userData.slot];
+                        mesh.userData.targetPos.set(p.x, p.y, p.z);
+                        mesh.userData.targetRotY = 0;
+                    });
+                    playShuffleSound();
+                    await sleep(450);
+                } else {
+                    messageArea.textContent = '⚡ おじいちゃんの奥義！閃光ワープ！！';
+                    spawn3DConfetti(40);
+                    playShuffleSound();
+
+                    // 中央に一瞬で集結（裏返さず表向きのまま）
+                    envelopes.forEach(mesh => {
+                        mesh.userData.targetPos.set(0, -0.2, 1.2);
+                        mesh.userData.targetRotY = 0; // 裏面が見えないように表向きのまま固定
+                    });
+                    await sleep(320);
+
+                    // 3連続の超高速ランダム入れ替え
+                    for (let k = 0; k < 3; k++) {
+                        const newSlots = shuffle([...Array(envelopes.length).keys()]);
+                        envelopes.forEach((mesh, i) => {
+                            mesh.userData.slot = newSlots[i];
+                            const p = slotPositions[mesh.userData.slot];
+                            mesh.userData.targetPos.set(p.x, p.y + (k % 2 === 0 ? 0.5 : -0.2), p.z + (k % 2 === 0 ? 0.7 : -0.4));
+                        });
+                        playShuffleSound();
+                        await sleep(220);
+                    }
+                    envelopes.forEach(mesh => {
+                        const p = slotPositions[mesh.userData.slot];
+                        mesh.userData.targetPos.set(p.x, p.y, p.z);
+                        mesh.userData.targetRotY = 0;
+                    });
+                    await sleep(300);
+                }
+            } else {
+                const shuffleTimes = 6 + Math.floor(Math.random() * 4);
+                for (let s = 0; s < shuffleTimes; s++) {
+                    const i1 = Math.floor(Math.random() * envelopes.length);
+                    let i2 = Math.floor(Math.random() * envelopes.length);
+                    while (i2 === i1) i2 = Math.floor(Math.random() * envelopes.length);
+
+                    const m1 = envelopes[i1];
+                    const m2 = envelopes[i2];
+                    const tmpSlot = m1.userData.slot;
+                    m1.userData.slot = m2.userData.slot;
+                    m2.userData.slot = tmpSlot;
+
+                    const p1 = slotPositions[m1.userData.slot];
+                    const p2 = slotPositions[m2.userData.slot];
+                    m1.userData.targetPos.set(p1.x, p1.y, p1.z + 0.9);
+                    m2.userData.targetPos.set(p2.x, p2.y, p2.z - 0.9);
+
+                    playShuffleSound();
+                    await sleep(210);
+
+                    m1.userData.targetPos.z = p1.z;
+                    m2.userData.targetPos.z = p2.z;
+                    await sleep(70);
+                }
+            }
+
+            gamePhase = 'picking';
+            itemBar.classList.remove('hidden');
+            updateItemUI();
+            messageArea.textContent = 'すきな ポチ袋を タップしてね！';
+        }
+
+        async function useItemOnEnvelope(mesh) {
+            if (activeItem === 'peek') {
+                if (peekUses <= 0) return;
+                if (mesh.userData.isPeeked) {
+                    messageArea.textContent = 'この袋はもう見えているよ！';
+                    return;
+                }
+                peekUses--;
+                mesh.userData.isPeeked = true;
+                mesh.userData.targetRotY = Math.PI; // 裏返して金額を見せる
+                activeItem = null;
+                updateItemUI();
+                playFlipSound();
+                messageArea.textContent = `🔍 なかみは ${mesh.userData.amount.toLocaleString()}円！`;
+            } else if (activeItem === 'double') {
+                if (doubleUses <= 0) return;
+                if (mesh.userData.isDoubled) {
+                    messageArea.textContent = 'この袋はもう2倍になっているよ！';
+                    return;
+                }
+                doubleUses--;
+                mesh.userData.isDoubled = true;
+                mesh.userData.amount *= 2;
+                mesh.userData.isJackpot = mesh.userData.amount >= 5000;
+                // 裏面テクスチャを2倍の金額で更新
+                if (mesh.material[5].map) mesh.material[5].map.dispose();
+                mesh.material[5].map = createBackTexture(mesh.userData.amount);
+                mesh.material[5].needsUpdate = true;
+                // キラッと光る＆紙吹雪演出
+                spawn3DConfetti(28);
+                playWinSound(true);
+                activeItem = null;
+                updateItemUI();
+                messageArea.textContent = '✨ 倍プッシュ発動！この袋が2倍になった！';
+            }
+        }
+
+        async function pickEnvelope(pickedMesh) {
+            if (gamePhase !== 'picking') return;
+            if (activeItem) {
+                useItemOnEnvelope(pickedMesh);
+                return;
+            }
+            gamePhase = 'revealed';
+            itemBar.classList.add('hidden');
+            activeItem = null;
+            updateItemUI();
+
+            const amount = pickedMesh.userData.amount;
+            const isJackpot = pickedMesh.userData.isJackpot;
+            const isPenalty = amount < 0;
+            lastOutcome = isPenalty ? 'penalty' : (isJackpot ? 'jackpot' : 'normal');
+
+            // 選んだ袋をテーブルにめり込まない高さに保ちつつ、少し左に寄せてズーム（奥のおじいちゃんの反応がしっかり見えるように）
+            envelopes.forEach(mesh => {
+                if (mesh === pickedMesh) {
+                    mesh.userData.targetPos.set(-1.35, -0.45, 3.0);
+                    mesh.userData.targetRotY = Math.PI;
+                    mesh.userData.targetScale = 1.0;
+                } else {
+                    mesh.userData.targetScale = 0.72;
+                    mesh.userData.targetPos.y = -0.9;
+                    mesh.userData.targetPos.z -= 1.5;
+                }
+            });
+
+            if (isPenalty) {
+                playPenaltySound();
+                messageArea.textContent = `あちゃ〜！ ${amount.toLocaleString()}円 へっちゃった…！💸`;
+            } else {
+                playWinSound(isJackpot);
+                if (isJackpot) {
+                    spawn3DConfetti(80);
+                    messageArea.textContent = `すごい！ ${amount.toLocaleString()}円 ゲット！！🎉`;
+                } else {
+                    spawn3DConfetti(20);
+                    messageArea.textContent = `${amount.toLocaleString()}円 ゲット！`;
+                }
+            }
+
+            totalScore = Math.max(0, totalScore + amount);
+            scoreDisplay.textContent = totalScore.toLocaleString();
+
+            await sleep(900);
+
+            // 他の袋も一斉オープン
+            envelopes.forEach(mesh => {
+                if (mesh !== pickedMesh) {
+                    mesh.userData.targetRotY = Math.PI;
+                }
+            });
+
+            await sleep(500);
+            nextBtn.textContent = currentRound >= TOTAL_ROUNDS ? 'けっかを みる ▶' : 'つぎへ すすむ ▶';
+            nextBtn.classList.remove('hidden');
+        }
+
+        function showResult() {
+            clearEnvelopes();
+            nextBtn.classList.add('hidden');
+            itemBar.classList.add('hidden');
+            gamePhase = 'result';
+            finalScoreEl.textContent = totalScore.toLocaleString();
+
+            if (totalScore >= 30000) {
+                rankMessageEl.textContent = '👑 おとしだま大王！ すごすぎる〜！';
+                spawn3DConfetti(100);
+                playWinSound(true);
+            } else if (totalScore >= 15000) {
+                rankMessageEl.textContent = '✨ だいしょうり！ いっぱい もらえたね！';
+                spawn3DConfetti(60);
+                playWinSound(true);
+            } else {
+                rankMessageEl.textContent = '😊 おつかれさま！ また あそんでね！';
+                playWinSound(false);
+            }
+            resultScreen.classList.remove('hidden');
+        }
+
+        // ==========================================
+        // 7. タップ・クリック判定 (Raycaster)
+        // ==========================================
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+
+        function handleSelect(clientX, clientY) {
+            if (gamePhase !== 'picking') return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+            raycaster.setFromCamera(pointer, camera);
+            const intersects = raycaster.intersectObjects(envelopes, false);
+            if (intersects.length > 0) {
+                pickEnvelope(intersects[0].object);
+            }
+        }
+
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+            handleSelect(e.clientX, e.clientY);
+        });
+
+        // ボタンイベント
+        itemPeekBtn.addEventListener('click', () => {
+            if (gamePhase !== 'picking' || peekUses <= 0) return;
+            activeItem = activeItem === 'peek' ? null : 'peek';
+            updateItemUI();
+            messageArea.textContent = activeItem === 'peek'
+                ? '🔍 のぞきたい ポチ袋を タップしてね！'
+                : 'すきな ポチ袋を タップしてね！';
+        });
+
+        itemDoubleBtn.addEventListener('click', () => {
+            if (gamePhase !== 'picking' || doubleUses <= 0) return;
+            activeItem = activeItem === 'double' ? null : 'double';
+            updateItemUI();
+            messageArea.textContent = activeItem === 'double'
+                ? '✨ 2倍にしたい ポチ袋を タップしてね！'
+                : 'すきな ポチ袋を タップしてね！';
+        });
+
+        startBtn.addEventListener('click', () => {
+            initSound();
+            startScreen.classList.add('hidden');
+            currentRound = 1;
+            totalScore = 0;
+            peekUses = 2;
+            doubleUses = 2;
+            activeItem = null;
+            updateItemUI();
+            scoreDisplay.textContent = '0';
+            startRound();
+        });
+
+        restartBtn.addEventListener('click', () => {
+            initSound();
+            resultScreen.classList.add('hidden');
+            currentRound = 1;
+            totalScore = 0;
+            peekUses = 2;
+            doubleUses = 2;
+            activeItem = null;
+            updateItemUI();
+            scoreDisplay.textContent = '0';
+            startRound();
+        });
+
+        restartBtn.addEventListener('click', () => {
+            initSound();
+            resultScreen.classList.add('hidden');
+            currentRound = 1;
+            totalScore = 0;
+            scoreDisplay.textContent = '0';
+            startRound();
+        });
+
+        nextBtn.addEventListener('click', () => {
+            if (currentRound >= TOTAL_ROUNDS) {
+                showResult();
+            } else {
+                currentRound++;
+                startRound();
+            }
+        });
+
+        // リサイズ対応
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            if (envelopes.length > 0) {
+                updateCameraForCount(envelopes.length);
+            }
+        });
+
+        // ==========================================
+        // 8. アニメーションループ
+        // ==========================================
+        const clock = new THREE.Clock();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = clock.getElapsedTime();
+
+            // 背景パーティクルをゆっくり回転
+            ambientParticles.rotation.y = t * 0.05;
+            ambientParticles.position.y = Math.sin(t * 0.5) * 0.3;
+
+            // おじいちゃんディーラーのキレのあるリズミカル演出
+            if (gamePhase === 'shuffling') {
+                // リズミカルに弾む体＆小気味いいツイスト
+                const beat = Math.abs(Math.sin(t * 14));
+                grandpaGroup.position.y = 0.2 + beat * 0.22;
+                grandpaGroup.rotation.y = Math.sin(t * 7) * 0.18;
+                grandpaGroup.rotation.z = Math.sin(t * 14) * 0.04;
+                // 両手で円を描くようなキレのある手さばき
+                leftHand.position.x = -1.25 + Math.cos(t * 18) * 0.85;
+                leftHand.position.y = -0.35 + Math.sin(t * 18) * 0.45;
+                leftHand.position.z = 1.55 + Math.sin(t * 9) * 0.35;
+                rightHand.position.x = 1.25 - Math.cos(t * 18) * 0.85;
+                rightHand.position.y = -0.35 - Math.sin(t * 18) * 0.45;
+                rightHand.position.z = 1.55 - Math.sin(t * 9) * 0.35;
+                head.rotation.y = Math.sin(t * 14) * 0.22;
+                head.rotation.z = Math.cos(t * 7) * 0.1;
+            } else if (gamePhase === 'picking') {
+                // 「さあ、どれかな？」と軽快に誘うキメのポーズ＆小さなバウンド
+                grandpaGroup.position.y = 0.2 + Math.abs(Math.sin(t * 4.5)) * 0.1;
+                grandpaGroup.rotation.y += (Math.sin(t * 2.2) * 0.08 - grandpaGroup.rotation.y) * 0.12;
+                grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.12;
+                leftHand.position.x += (-1.55 - leftHand.position.x) * 0.15;
+                leftHand.position.y += (-0.15 - leftHand.position.y) * 0.15;
+                leftHand.position.z += (1.5 - leftHand.position.z) * 0.15;
+                rightHand.position.x += (1.55 - rightHand.position.x) * 0.15;
+                rightHand.position.y += (-0.15 - rightHand.position.y) * 0.15;
+                rightHand.position.z += (1.5 - rightHand.position.z) * 0.15;
+                head.rotation.y += (Math.sin(t * 2.2) * 0.14 - head.rotation.y) * 0.12;
+                head.rotation.z += (0.06 * Math.sin(t * 2.2) - head.rotation.z) * 0.12;
+            } else if (gamePhase === 'revealed') {
+                // 結果に応じたおじいちゃんのリアクション（袋の奥でしっかり見える高さに配置）
+                if (lastOutcome === 'jackpot') {
+                    // 大あたり：ピョンピョン跳ねて両手を高く万歳！
+                    grandpaGroup.position.y = 0.6 + Math.abs(Math.sin(t * 11)) * 0.42;
+                    grandpaGroup.rotation.y += (Math.sin(t * 5.5) * 0.14 - grandpaGroup.rotation.y) * 0.15;
+                    grandpaGroup.rotation.z += (Math.sin(t * 11) * 0.06 - grandpaGroup.rotation.z) * 0.15;
+                    leftHand.position.x += (-1.5 - leftHand.position.x) * 0.22;
+                    leftHand.position.y += (1.75 + Math.sin(t * 14) * 0.2 - leftHand.position.y) * 0.22;
+                    leftHand.position.z += (1.3 - leftHand.position.z) * 0.22;
+                    rightHand.position.x += (1.5 - rightHand.position.x) * 0.22;
+                    rightHand.position.y += (1.75 + Math.cos(t * 14) * 0.2 - rightHand.position.y) * 0.22;
+                    rightHand.position.z += (1.3 - rightHand.position.z) * 0.22;
+                    head.rotation.y += (Math.sin(t * 5.5) * 0.15 - head.rotation.y) * 0.15;
+                    head.rotation.z += (Math.sin(t * 11) * 0.1 - head.rotation.z) * 0.15;
+                } else if (lastOutcome === 'penalty') {
+                    // マイナス：ガックリ肩を落として首を横にふる
+                    grandpaGroup.position.y += (0.05 - grandpaGroup.position.y) * 0.12;
+                    grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.12;
+                    grandpaGroup.rotation.z += (Math.sin(t * 12) * 0.07 - grandpaGroup.rotation.z) * 0.15;
+                    leftHand.position.x += (-1.1 - leftHand.position.x) * 0.15;
+                    leftHand.position.y += (-0.85 - leftHand.position.y) * 0.15;
+                    leftHand.position.z += (1.1 - leftHand.position.z) * 0.15;
+                    rightHand.position.x += (1.1 - rightHand.position.x) * 0.15;
+                    rightHand.position.y += (-0.85 - rightHand.position.y) * 0.15;
+                    rightHand.position.z += (1.1 - rightHand.position.z) * 0.15;
+                    head.rotation.y += (Math.sin(t * 12) * 0.28 - head.rotation.y) * 0.2;
+                    head.rotation.z += (-0.1 - head.rotation.z) * 0.15;
+                } else {
+                    // ふつう：軽快にリズムをとって両手をパッと広げる決めポーズ
+                    grandpaGroup.position.y = 0.45 + Math.abs(Math.sin(t * 8)) * 0.18;
+                    grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.15;
+                    grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.15;
+                    leftHand.position.x += (-1.8 - leftHand.position.x) * 0.2;
+                    leftHand.position.y += (0.65 - leftHand.position.y) * 0.2;
+                    leftHand.position.z += (1.5 - leftHand.position.z) * 0.2;
+                    rightHand.position.x += (1.8 - rightHand.position.x) * 0.2;
+                    rightHand.position.y += (0.65 - rightHand.position.y) * 0.2;
+                    rightHand.position.z += (1.5 - rightHand.position.z) * 0.2;
+                    head.rotation.y += (0 - head.rotation.y) * 0.15;
+                    head.rotation.z += (Math.sin(t * 8) * 0.08 - head.rotation.z) * 0.15;
+                }
+            } else {
+                // 待機・チラ見せ時は軽やかなアイドリング
+                grandpaGroup.position.y = 0.2 + Math.sin(t * 2.8) * 0.08;
+                grandpaGroup.rotation.y += (0 - grandpaGroup.rotation.y) * 0.1;
+                grandpaGroup.rotation.z += (0 - grandpaGroup.rotation.z) * 0.1;
+                leftHand.position.x += (-1.35 - leftHand.position.x) * 0.12;
+                leftHand.position.y += (-0.5 - leftHand.position.y) * 0.12;
+                leftHand.position.z += (1.2 - leftHand.position.z) * 0.12;
+                rightHand.position.x += (1.35 - rightHand.position.x) * 0.12;
+                rightHand.position.y += (-0.5 - rightHand.position.y) * 0.12;
+                rightHand.position.z += (1.2 - rightHand.position.z) * 0.12;
+                head.rotation.y = Math.sin(t * 1.2) * 0.1;
+                head.rotation.z += (0 - head.rotation.z) * 0.1;
+            }
+
+            // ポチ袋のスムーズな3D補間
+            envelopes.forEach((mesh, i) => {
+                const speed = gamePhase === 'shuffling' ? 0.24 : 0.12;
+                mesh.position.lerp(mesh.userData.targetPos, speed);
+                mesh.rotation.y += (mesh.userData.targetRotY - mesh.rotation.y) * speed;
+                const s = mesh.userData.targetScale;
+                mesh.scale.lerp(new THREE.Vector3(s, s, s), speed);
+
+                if (gamePhase === 'picking') {
+                    mesh.position.y += Math.sin(t * 3 + i) * 0.008;
+                }
+            });
+
+            // 紙吹雪の更新
+            for (let i = confettiParticles.length - 1; i >= 0; i--) {
+                const p = confettiParticles[i];
+                p.position.x += p.userData.vx;
+                p.position.y += p.userData.vy;
+                p.position.z += p.userData.vz;
+                p.userData.vy -= 0.006; // 重力
+                p.rotation.x += p.userData.rx;
+                p.rotation.y += p.userData.ry;
+                if (p.position.y < -5) {
+                    scene.remove(p);
+                    confettiParticles.splice(i, 1);
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.onload = function () {
+            animate();
+        };
+    </script>
+</body>
+</html>
