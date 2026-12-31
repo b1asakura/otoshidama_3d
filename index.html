@@ -1136,27 +1136,39 @@
         // ==========================================
         // 5. レイアウト・カメラ計算
         // ==========================================
+        // カメラは「3枚のとき」の構図で固定し、枚数が増えたらポチ袋だけを縮めて同じ幅に収める
+        const BASE_COUNT = 3;
+        const ENVELOPE_HALF_W = 1.3; // 袋の半分の幅＋余白
+        const rowSpacing = total => total >= 5 ? 2.25 : (total === 4 ? 2.55 : 2.8);
+        const rowHalfWidth = total => (total - 1) * rowSpacing(total) / 2 + ENVELOPE_HALF_W;
+        const envelopeScale = total => Math.min(1, rowHalfWidth(BASE_COUNT) / rowHalfWidth(total));
+        // 縮めた袋が宙に浮かず、天板に立って見える高さ
+        const envelopeY = scale => -0.2 - (1 - scale) * 1.714;
+
         function getSlotTransform(index, total) {
-            const spacing = total >= 5 ? 2.25 : (total === 4 ? 2.55 : 2.8);
-            const startX = -((total - 1) * spacing) / 2;
-            const x = startX + index * spacing;
+            const scale = envelopeScale(total);
+            const offset = index - (total - 1) / 2;
             // ポケポケ風にゆるやかな円弧で並べる
             // 天板の手前寄りに置き、奥のおじいちゃんの顔と胸が見えるようにする
-            const curveZ = 1.7 - Math.abs(index - (total - 1) / 2) * 0.35;
-            return { x, y: -0.2, z: curveZ };
+            return {
+                x: offset * rowSpacing(total) * scale,
+                y: envelopeY(scale),
+                z: 1.7 - Math.abs(offset) * 0.35 * scale,
+                scale
+            };
         }
 
         const CAMERA_PITCH = THREE.MathUtils.degToRad(20); // ポチ袋ごしに、座ったおじいちゃんの顔と胸が見える角度
-        function updateCameraForCount(count) {
-            fitCamera(count, CAMERA_PITCH);
+        function updateCamera() {
+            fitCamera(CAMERA_PITCH);
             alignBackground(window.innerWidth, window.innerHeight);
         }
 
         // 画面に必ず収めたい範囲：おじいちゃんの上げた手、ポチ袋の列、選んだ袋を置く天板の手前
-        function fitCamera(count, pitch) {
+        function fitCamera(pitch) {
             const w = window.innerWidth;
             const h = window.innerHeight;
-            const halfRow = getSlotTransform(count - 1, count).x + 1.3;
+            const halfRow = rowHalfWidth(BASE_COUNT);
             const points = [
                 [-halfRow, 1.4, 1.2], [halfRow, 1.4, 1.2],
                 [-halfRow, TABLE_TOP_Y, 1.7], [halfRow, TABLE_TOP_Y, 1.7],
@@ -1220,7 +1232,6 @@
             roundDisplay.textContent = currentRound;
 
             const count = 3 + Math.floor(Math.random() * 3); // 3〜5枚
-            updateCameraForCount(count);
 
             // 金額を決定（4回目以降はマイナス袋を1枚混ぜる）
             let selectedAmounts = [];
@@ -1248,6 +1259,7 @@
                 mesh.rotation.y = Math.PI;
                 mesh.userData.slot = i;
                 mesh.userData.targetPos.set(pos.x, pos.y, pos.z);
+                mesh.userData.targetScale = pos.scale;
                 mesh.userData.targetRotY = Math.PI; // 最初は裏向き（金額がチラッと見える）
                 scene.add(mesh);
                 envelopes.push(mesh);
@@ -1412,13 +1424,14 @@
 
             // 選んだ袋は手前に出して大きく見せ、残りは小さく下げる（奥のおじいちゃんの全身が見えるように）
             envelopes.forEach(mesh => {
+                const slot = slotPositions[mesh.userData.slot];
                 if (mesh === pickedMesh) {
-                    mesh.userData.targetPos.set(slotPositions[mesh.userData.slot].x * 0.75, 0, 2.9);
+                    mesh.userData.targetPos.set(slot.x * 0.75, slot.y + 0.2, 2.9);
                     mesh.userData.targetRotY = Math.PI;
-                    mesh.userData.targetScale = 1.12;
+                    mesh.userData.targetScale = slot.scale * 1.12;
                 } else {
-                    mesh.userData.targetScale = 0.72;
-                    mesh.userData.targetPos.y = -0.68; // 天板に立つ高さ
+                    mesh.userData.targetScale = slot.scale * 0.72;
+                    mesh.userData.targetPos.y = envelopeY(slot.scale * 0.72); // 天板に立つ高さ
                     mesh.userData.targetPos.z -= 1.5;
                 }
             });
@@ -1558,7 +1571,7 @@
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
-            updateCameraForCount(envelopes.length || 5);
+            updateCamera();
         });
 
         // ==========================================
@@ -1644,7 +1657,7 @@
             renderer.render(scene, camera);
         }
 
-        updateCameraForCount(5);
+        updateCamera();
         // window.onload まで待つと、モデルを読み終わるまで3Dが何も出ないので、すぐに描き始める
         animate();
     </script>
