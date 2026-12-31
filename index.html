@@ -360,7 +360,9 @@
         const FLOOR_Y = -4.0;       // 畳の高さ
         const DEALER_SCALE = 6.2;   // おじいちゃんの大きさ（モデルは 1m = 1単位・身長約1.64）
         const DEALER_Z = -3.9;      // おじいちゃんの座る位置。天板のすぐ後ろでひざを布団に入れ、靴がこたつに隠れる距離
-        const DEALER_SEAT_Y = FLOOR_Y + 0.3; // 座布団の上面
+        const CUSHION_TOP_Y = FLOOR_Y + 0.3; // 座布団の上面
+        // 太ももがちゃんちゃんこを突き抜けて見えるので、跳ねても天板の陰に隠れる深さまで沈めて座らせる
+        const DEALER_SEAT_Y = CUSHION_TOP_Y - 0.85;
         const ROOM_BACK_Z = -11.5;  // 背景画像の「畳と奥の壁の境目」を合わせる奥行き
 
         // 畳に落ちる影だけを描く透明な床
@@ -644,22 +646,23 @@
             };
             addCushion(0x4c6240, -10.6, 0.4, 1.35, 0.52, -0.2);
             addCushion(0x9a6a2a, 10.6, 0.4, 1.35, 0.52, 0.2);
-            addCushion(0x5a4a78, 0, DEALER_Z - 0.1, 0.32 * DEALER_SCALE, DEALER_SEAT_Y - FLOOR_Y, 0);
+            addCushion(0x5a4a78, 0, DEALER_Z - 0.1, 0.32 * DEALER_SCALE, CUSHION_TOP_Y - FLOOR_Y, 0);
         })();
 
         // --- ディーラー（トメ吉ジイさん / tomekichi_model.js） ---
         const grandpaGroup = new THREE.Group();
-        grandpaGroup.position.set(0, DEALER_SEAT_Y, DEALER_Z); // 原点は座布団の上面。こたつの向こうに正座する
+        grandpaGroup.position.set(0, DEALER_SEAT_Y, DEALER_Z); // 原点はお尻の下。こたつの向こうに正座する
         scene.add(grandpaGroup);
 
         // 場面ごとの動き（モデル内蔵のクリップ）と表情（モーフ）
         // loop は繰り返す区間（秒）。手を上げ下ろしする前後を除き、構えたまま動き続けるようにする
         // pingpong は区間を往復する。両端で姿勢がそろわない動きを、カクッと飛ばさずに続けるため
+        // nod は首の上下の補正（ラジアン、＋でうつむく）。クリップ自体のうつむき・見上げを打ち消し、顔を正面に向ける
         const DEALER_ACTS = {
             idle:     { clip: 'Idle',  speed: 1.0, face: {} },
-            showing:  { clip: 'Deal',  speed: 1.3, loop: [0.4, 1.6], face: { grin: 1 } },
-            shuffle:  { clip: 'Deal',  speed: 3.0, loop: [0.4, 1.6], face: { grin: 1 } },
-            special:  { clip: 'Deal',  speed: 3.6, loop: [0.4, 1.6], face: { crazed: 1 } },
+            showing:  { clip: 'Deal',  speed: 1.3, loop: [0.4, 1.6], nod: -0.19, face: { grin: 1 } },
+            shuffle:  { clip: 'Deal',  speed: 3.0, loop: [0.4, 1.6], nod: -0.19, face: { grin: 1 } },
+            special:  { clip: 'Deal',  speed: 3.6, loop: [0.4, 1.6], nod: -0.19, face: { crazed: 1 } },
             picking:  { clip: 'Tease', speed: 1.0, loop: [0.85, 2.55], pingpong: true, face: { mocking: 1 } },
             // 結果への反応はプレイヤーと逆：お年玉をたくさん取られるほど辛そうに、マイナス袋なら喜ぶ
             // slump は肩の落とし具合（0〜1）、shake は首を横にふる大きさ、hop は座ったまま跳ねる高さ
@@ -668,7 +671,7 @@
             sad:      { clip: 'Idle',  speed: 1.0, slump: 0.4, face: { sad: 1 } },
             smirk:    { clip: 'Idle',  speed: 1.0, face: { grin: 1 } },
             glad:     { clip: 'Talk',  speed: 1.3, loop: [1.25, 2.25], pingpong: true, hop: 0.08, face: { happy: 1 } },
-            overjoy:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], hop: 0.25, face: { happy: 1, lensFlash: 1, blush: 1 } }
+            overjoy:  { clip: 'Cheer', speed: 1.3, loop: [0.8, 1.4], nod: 0.24, hop: 0.25, face: { happy: 1, lensFlash: 1, blush: 1 } }
         };
         // 引かれた金額 → 反応（「2ばい」で増えた金額もそのまま判定する）
         function dealerReactionFor(amount) {
@@ -683,6 +686,7 @@
         const SNAP_MORPHS = new Set(['despair', 'gloom', 'blush', 'lensFlash', 'crazed']);
 
         let dealer = null; // 読み込み完了後に入る
+        let dealerFacing = 0; // 見下ろすカメラに正面を向けるため、上半身を起こす角度（updateCamera で決まる）
 
         function shrinkTexture(texture, maxSize) {
             const img = texture.image;
@@ -738,7 +742,7 @@
 
             grandpaGroup.add(model);
             const seiza = createSeizaPose(model);
-            dealer = { model, mixer, actions, bones, seiza, morphMeshes, current: null, direction: 1, face: {}, slump: 0, shake: 0, nextBlink: 2 };
+            dealer = { model, mixer, actions, bones, seiza, morphMeshes, current: null, direction: 1, face: {}, slump: 0, shake: 0, nod: 0, nextBlink: 2 };
         }
 
         // 骨を、キャラクター基準の軸（X=左右, Y=上下, Z=前後）で追加回転させる
@@ -820,6 +824,11 @@
                 next.time -= act.loop[1] - act.loop[0];
             }
             Object.values(dealer.bones).forEach(b => b.base.copy(b.bone.quaternion));
+
+            // 上半身をカメラへ向ける（腰から下は正座のまま）
+            addBoneRotation('spine_01', -dealerFacing, 0, 0);
+            dealer.nod += ((act.nod || 0) - dealer.nod) * 0.12;
+            addBoneRotation('head', dealer.nod, 0, 0);
 
             // お年玉を取られたとき：金額に応じて肩を落とし、首を横にふる
             dealer.slump += ((act.slump || 0) - dealer.slump) * 0.12;
@@ -1161,6 +1170,8 @@
         const CAMERA_PITCH = THREE.MathUtils.degToRad(20); // ポチ袋ごしに、座ったおじいちゃんの顔と胸が見える角度
         function updateCamera() {
             fitCamera(CAMERA_PITCH);
+            const faceY = DEALER_SEAT_Y + DEALER_SCALE; // 正座したときの顔の高さ（モデルで約1m）
+            dealerFacing = Math.atan2(camera.position.y - faceY, camera.position.z - DEALER_Z);
             alignBackground(window.innerWidth, window.innerHeight);
         }
 
@@ -1173,7 +1184,7 @@
                 [-halfRow, 1.4, 1.2], [halfRow, 1.4, 1.2],
                 [-halfRow, TABLE_TOP_Y, 1.7], [halfRow, TABLE_TOP_Y, 1.7],
                 [0, TABLE_TOP_Y, 3.0],
-                [0, DEALER_SEAT_Y + 1.55 * DEALER_SCALE, DEALER_Z]
+                [0, CUSHION_TOP_Y + 1.55 * DEALER_SCALE, DEALER_Z]
             ].map(p => new THREE.Vector3(...p));
 
             // 上のスコア表示と、下のボタン・メッセージを避けた範囲（-1〜1 の画面座標）
