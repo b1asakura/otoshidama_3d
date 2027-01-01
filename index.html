@@ -49,6 +49,59 @@
             justify-content: space-between;
             padding: 1.25rem;
         }
+        /* タイトル画面の背景（title.JPEG） */
+        #title-bg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            background: #450a0a;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.35s ease, visibility 0.35s ease;
+        }
+        #title-bg::before {
+            content: "";
+            position: absolute;
+            inset: -24px;
+            background: url("title.JPEG") center / cover no-repeat;
+            filter: blur(22px) brightness(0.68);
+            transform: scale(1.06);
+        }
+        #title-bg img {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            object-position: center;
+            display: block;
+        }
+        body.title-mode #title-bg {
+            opacity: 1;
+            visibility: visible;
+        }
+        body.title-mode #game-header,
+        body.title-mode #bottom-hud {
+            display: none;
+        }
+        #start-screen {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            padding: 0 1.5rem calc(max(2.25rem, 6vh) + env(safe-area-inset-bottom));
+            pointer-events: none;
+        }
+        #start-screen.hidden {
+            display: none;
+        }
+        .btn-start {
+            border: 2px solid rgba(255, 251, 235, 0.85);
+            box-shadow: 0 12px 32px rgba(69, 10, 10, 0.65), 0 0 24px rgba(250, 204, 21, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+        }
         /* 顔アップのカットイン：3Dの後ろに暗い背景、手前に集中線を出し、その間はUIを隠す */
         #cutin-bg, #focus-lines {
             position: fixed;
@@ -153,7 +206,11 @@
         }
     </style>
 </head>
-<body>
+<body class="title-mode">
+    <!-- タイトル背景（3Dの金粉パーティクルより後ろ） -->
+    <div id="title-bg">
+        <img src="title.JPEG" alt="お年玉チャレンジ">
+    </div>
     <!-- 3Dキャンバス -->
     <div id="cutin-bg"></div>
     <div id="canvas-container"></div>
@@ -162,7 +219,7 @@
     <!-- UIオーバーレイ -->
     <div id="ui-layer">
         <!-- 上部ヘッダー（スコア・ラウンド・BGM） -->
-        <div class="flex items-center justify-between w-full max-w-4xl mx-auto gap-3">
+        <div id="game-header" class="flex items-center justify-between w-full max-w-4xl mx-auto gap-3">
             <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
                 <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">ROUND</span>
                 <span class="text-lg sm:text-2xl font-black tracking-tight"><span id="round-display">1</span><span class="text-xs sm:text-sm text-white/50 ml-1">/ 10</span></span>
@@ -188,26 +245,15 @@
             </div>
         </div>
 
-        <!-- 中央：スタート画面 -->
-        <div id="start-screen" class="interactive my-auto mx-auto text-center max-w-sm w-full glass-panel rounded-3xl p-8 sm:p-10">
-            <div class="inline-block px-3 py-1 rounded-full border border-yellow-300/30 bg-yellow-300/10 text-yellow-200 text-xs font-bold tracking-widest mb-4">
-                3D OTOSHIDAMA CHALLENGE
-            </div>
-            <h1 class="text-3xl sm:text-4xl font-black gold-text tracking-tight leading-tight mb-4">
-                お年玉ゲット<br>チャレンジ
-            </h1>
-            <p class="text-white/80 text-sm mb-8 leading-relaxed">
-                おじいちゃんディーラーが配るポチ袋から<br>
-                大金を見つけ出そう。<br>
-                <span class="inline-block mt-2 text-rose-300 text-xs font-bold">※ 4回目からはマイナス袋が混ざります</span>
-            </p>
-            <button id="start-btn" class="btn-gold w-full py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer" disabled>
+        <!-- タイトル画面：title.JPEG の上にスタートボタンを配置 -->
+        <div id="start-screen">
+            <button id="start-btn" class="interactive btn-gold btn-start w-full max-w-xs py-3.5 px-6 rounded-full text-lg font-black tracking-wider whitespace-nowrap cursor-pointer" disabled>
                 <span class="spinner"></span>ディーラーを呼んでいます
             </button>
         </div>
 
         <!-- 下部メッセージエリア＆アイテム＆次へボタン -->
-        <div class="flex flex-col items-center gap-3 w-full max-w-xl mx-auto mb-2">
+        <div id="bottom-hud" class="flex flex-col items-center gap-3 w-full max-w-xl mx-auto mb-2">
             <!-- アイテムバー（選択フェーズで表示） -->
             <div id="item-bar" class="hidden interactive flex items-center justify-center gap-3">
                 <button id="item-peek-btn" class="item-btn rounded-full px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-lg">
@@ -497,6 +543,11 @@
         const DEALER_SEAT_Y = CUSHION_TOP_Y - 0.85;
         const ROOM_BACK_Z = -11.5;  // 背景画像の「畳と奥の壁の境目」を合わせる奥行き
 
+        // タイトル画面では金粉パーティクルだけを見せ、こたつ・おじいちゃん等のステージは隠す
+        const stageGroup = new THREE.Group();
+        stageGroup.visible = false;
+        scene.add(stageGroup);
+
         // 畳に落ちる影だけを描く透明な床
         const floor = new THREE.Mesh(
             new THREE.PlaneGeometry(60, 40),
@@ -505,7 +556,7 @@
         floor.rotation.x = -Math.PI / 2;
         floor.position.set(0, FLOOR_Y, ROOM_BACK_Z + 20); // 奥の端を壁ぎわで止め、影が壁の絵にかからないようにする
         floor.receiveShadow = true;
-        scene.add(floor);
+        stageGroup.add(floor);
 
         // --- こたつ ---
         function canvasTexture(w, h, draw) {
@@ -694,7 +745,7 @@
         const KOTATSU_D = 6.2;
         const kotatsu = new THREE.Group();
         kotatsu.position.set(0, TABLE_TOP_Y, 0.7);
-        scene.add(kotatsu);
+        stageGroup.add(kotatsu);
 
         (function buildKotatsu() {
             // 天板（角を丸めた板。上面に木目を貼る）
@@ -766,7 +817,7 @@
 
             // 座布団（こたつの両わきと、おじいちゃんの下）
             const addCushion = (color, x, z, size, thickness, rotY) => {
-                const cushion = addMesh(scene, new THREE.SphereGeometry(1, 40, 20), matte(color), x, FLOOR_Y + thickness / 2, z);
+                const cushion = addMesh(stageGroup, new THREE.SphereGeometry(1, 40, 20), matte(color), x, FLOOR_Y + thickness / 2, z);
                 // 球を四角くつぶして、ふっくらした座布団にする
                 const p = cushion.geometry.attributes.position;
                 const sq = v => Math.sign(v) * Math.pow(Math.abs(v), 0.45);
@@ -784,7 +835,7 @@
         // --- ディーラー（トメ吉ジイさん / tomekichi_model.js） ---
         const grandpaGroup = new THREE.Group();
         grandpaGroup.position.set(0, DEALER_SEAT_Y, DEALER_Z); // 原点はお尻の下。こたつの向こうに正座する
-        scene.add(grandpaGroup);
+        stageGroup.add(grandpaGroup);
 
         // 場面ごとの動き（モデル内蔵のクリップ）と表情（モーフ）
         // loop は繰り返す区間（秒）。手を上げ下ろしする前後を除き、構えたまま動き続けるようにする
@@ -1863,6 +1914,8 @@
 
         startBtn.addEventListener('click', () => {
             initSound();
+            document.body.classList.remove('title-mode');
+            stageGroup.visible = true;
             startScreen.classList.add('hidden');
             currentRound = 1;
             totalScore = 0;
