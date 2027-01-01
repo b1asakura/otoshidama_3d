@@ -1320,7 +1320,7 @@
                 ctx.arc(x + w / 2, y + h / 2, h * 0.34, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.fillStyle = borderColor;
-                ctx.font = '900 44px "Cinzel", serif';
+                ctx.font = `900 ${Math.round(h * 0.23)}px "Cinzel", serif`;
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(label, x + w / 2, y + h / 2 + 2);
@@ -1345,10 +1345,21 @@
             }
 
             // 金額に応じたお札・硬貨の描画
-            if (amount === 10000) {
+            if (amount === 20000) {
+                drawBill(76, 200, 360, 160, '#d9a066', '#78350f', '10000');
+                drawBill(76, 385, 360, 160, '#d9a066', '#78350f', '10000');
+            } else if (amount === 10000) {
                 drawBill(66, 260, 380, 190, '#d9a066', '#78350f', '10000');
+            } else if (amount === 6000) {
+                drawBill(76, 200, 360, 160, '#c084fc', '#581c87', '5000');
+                drawBill(76, 385, 360, 160, '#60a5fa', '#1e3a8a', '1000');
             } else if (amount === 5000) {
                 drawBill(66, 260, 380, 190, '#c084fc', '#581c87', '5000');
+            } else if (amount === 4000) {
+                drawBill(86, 165, 340, 120, '#60a5fa', '#1e3a8a', '1000');
+                drawBill(86, 260, 340, 120, '#60a5fa', '#1e3a8a', '1000');
+                drawBill(86, 355, 340, 120, '#60a5fa', '#1e3a8a', '1000');
+                drawBill(86, 450, 340, 120, '#60a5fa', '#1e3a8a', '1000');
             } else if (amount === 3000) {
                 drawBill(86, 185, 340, 145, '#60a5fa', '#1e3a8a', '1000');
                 drawBill(86, 305, 340, 145, '#60a5fa', '#1e3a8a', '1000');
@@ -1358,17 +1369,25 @@
                 drawBill(76, 385, 360, 160, '#60a5fa', '#1e3a8a', '1000');
             } else if (amount === 1000) {
                 drawBill(66, 260, 380, 190, '#60a5fa', '#1e3a8a', '1000');
+            } else if (amount === 600) {
+                drawCoin(168, 360, 100, '#fde047', '#ca8a04', '#713f12', '500');
+                drawCoin(368, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
             } else if (amount === 500) {
                 drawCoin(256, 360, 125, '#fde047', '#ca8a04', '#713f12', '500');
             } else if (amount === 300) {
                 drawCoin(156, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
                 drawCoin(256, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
                 drawCoin(356, 360, 82, '#f8fafc', '#94a3b8', '#1e293b', '100');
+            } else if (amount === 200) {
+                drawCoin(160, 360, 88, '#f8fafc', '#94a3b8', '#1e293b', '100');
+                drawCoin(352, 360, 88, '#f8fafc', '#94a3b8', '#1e293b', '100');
             } else if (amount === 100) {
                 drawCoin(256, 360, 115, '#f8fafc', '#94a3b8', '#1e293b', '100');
             } else if (isPenalty) {
                 ctx.font = '200px sans-serif';
                 ctx.fillText('💸', 256, 420);
+            } else if (amount > 0) {
+                drawBill(66, 260, 380, 190, '#d9a066', '#78350f', String(amount));
             }
 
             // 金額テキスト
