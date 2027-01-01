@@ -182,12 +182,17 @@
             left: 50%;
             top: 96px;
             transform: translate(-50%, -100%);
-            max-width: min(90vw, 32rem);
+            width: max-content;
+            max-width: min(92vw, 32rem);
             z-index: 15;
             background: #1c0c0c;
             backdrop-filter: none;
             -webkit-backdrop-filter: none;
             border: 1px solid rgba(253, 224, 71, 0.45);
+            white-space: pre-line;
+            word-break: auto-phrase;
+            text-wrap: balance;
+            line-height: 1.45;
         }
         #message-area::before,
         #message-area::after {
@@ -254,18 +259,18 @@
     <!-- UIオーバーレイ -->
     <div id="ui-layer">
         <!-- 上部ヘッダー（スコア・ラウンド・BGM） -->
-        <div id="game-header" class="flex items-center justify-between w-full max-w-4xl mx-auto gap-3">
-            <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
-                <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">ROUND</span>
-                <span class="text-lg sm:text-2xl font-black tracking-tight"><span id="round-display">1</span><span class="text-xs sm:text-sm text-white/50 ml-1">/ 10</span></span>
+        <div id="game-header" class="flex items-center justify-between w-full max-w-4xl mx-auto gap-1.5 sm:gap-3">
+            <div class="hud-pill rounded-full px-3 sm:px-5 py-1.5 sm:py-2 text-white flex items-baseline gap-1 sm:gap-2 whitespace-nowrap shrink-0">
+                <span class="text-yellow-300/80 text-[10px] sm:text-xs font-bold tracking-wider sm:tracking-widest uppercase">ROUND</span>
+                <span class="text-base sm:text-2xl font-black tracking-tight tabular-nums"><span id="round-display">1</span><span class="text-[11px] sm:text-sm text-white/50 ml-0.5 sm:ml-1">/ 10</span></span>
             </div>
-            <div class="flex items-center gap-2 sm:gap-3">
-                <div class="hud-pill rounded-full px-5 py-2 text-white flex items-baseline gap-2">
-                    <span class="text-yellow-300/80 text-[11px] sm:text-xs font-bold tracking-widest uppercase">TOTAL</span>
-                    <span class="text-xl sm:text-3xl font-black tracking-tight gold-text"><span id="score-display">0</span></span>
-                    <span class="text-xs sm:text-sm text-white/70 font-bold">円</span>
+            <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
+                <div class="hud-pill rounded-full px-3 sm:px-5 py-1.5 sm:py-2 text-white flex items-baseline gap-1 sm:gap-2 whitespace-nowrap shrink-0">
+                    <span class="text-yellow-300/80 text-[10px] sm:text-xs font-bold tracking-wider sm:tracking-widest uppercase">TOTAL</span>
+                    <span class="text-base sm:text-3xl font-black tracking-tight gold-text tabular-nums"><span id="score-display">0</span></span>
+                    <span class="text-[11px] sm:text-sm text-white/70 font-bold">円</span>
                 </div>
-                <button id="bgm-toggle-btn" type="button" aria-label="BGMのオン・オフ" title="BGM オン / オフ" class="interactive hud-pill rounded-full w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-yellow-200 hover:bg-yellow-400/20 transition cursor-pointer">
+                <button id="bgm-toggle-btn" type="button" aria-label="BGMのオン・オフ" title="BGM オン / オフ" class="interactive hud-pill rounded-full w-9 h-9 sm:w-11 sm:h-11 shrink-0 flex items-center justify-center text-yellow-200 hover:bg-yellow-400/20 transition cursor-pointer">
                     <svg id="bgm-icon-on" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
@@ -288,7 +293,7 @@
         </div>
 
         <!-- おじいさんの頭上セリフ吹き出し -->
-        <div id="message-area" class="hud-pill rounded-2xl px-5 py-2.5 text-white/95 font-bold text-sm sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
+        <div id="message-area" class="hud-pill rounded-2xl px-4 sm:px-5 py-2.5 text-white/95 font-bold text-[13px] sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
             いま準備しとるぞ、ちょっと待っておれ…
         </div>
 
