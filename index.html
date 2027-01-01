@@ -248,7 +248,7 @@
         <!-- タイトル画面：title.JPEG の上にスタートボタンを配置 -->
         <div id="start-screen">
             <button id="start-btn" class="interactive btn-gold btn-start w-full max-w-xs py-3.5 px-6 rounded-full text-lg font-black tracking-wider whitespace-nowrap cursor-pointer" disabled>
-                <span class="spinner"></span>ディーラーを呼んでいます
+                <span class="spinner"></span><span id="start-btn-label">ディーラーを呼んでいます</span>
             </button>
         </div>
 
@@ -258,20 +258,20 @@
             <div id="item-bar" class="hidden interactive flex items-center justify-center gap-3">
                 <button id="item-peek-btn" class="item-btn rounded-full px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-lg">
                     <span class="text-base">🔍</span>
-                    <span>虫眼鏡</span>
+                    <span id="item-peek-label">虫眼鏡</span>
                     <span id="peek-count" class="bg-yellow-400/25 border border-yellow-300/40 rounded-full px-2 py-0.5 text-[11px]">2</span>
                 </button>
                 <button id="item-double-btn" class="item-btn rounded-full px-4 py-2 text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow-lg">
                     <span class="text-base">✨</span>
-                    <span>倍プッシュ</span>
+                    <span id="item-double-label">倍プッシュ</span>
                     <span id="double-count" class="bg-yellow-400/25 border border-yellow-300/40 rounded-full px-2 py-0.5 text-[11px]">2</span>
                 </button>
             </div>
             <div id="message-area" class="hud-pill rounded-full px-6 py-2.5 text-white/95 font-bold text-sm sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
-                じゅんび中だよ。ちょっとまってね…
+                いま準備しとるぞ、ちょっと待っておれ…
             </div>
             <button id="next-btn" class="hidden interactive btn-gold px-10 py-3 rounded-full text-base font-black tracking-wider cursor-pointer">
-                つぎへすすむ →
+                つぎへ すすむ ▶
             </button>
             <!-- こたつの上に出るリザルトの下に置く -->
             <button id="restart-btn" class="hidden interactive btn-gold px-10 py-3.5 rounded-full text-lg font-black tracking-wider cursor-pointer">
@@ -287,6 +287,57 @@
     <audio id="money-audio" src="money.mp3" preload="auto"></audio>
 
     <script>
+        // ==========================================
+        // 0. 画面文言・おじいさんのセリフ一覧（ここを編集すると全画面に反映されます）
+        //    ※ {amount} は金額（カンマ付き）に自動で置き換わります
+        // ==========================================
+        const TEXTS = {
+            // --- ボタン・UIラベル ---
+            loadingDealer: 'ディーラーを呼んでいます',
+            startButton: 'ゲームスタート',
+            itemPeekLabel: '虫眼鏡',
+            itemDoubleLabel: '倍プッシュ',
+            nextButton: 'つぎへ すすむ ▶',
+            resultButton: 'けっかを みる ▶',
+            restartButton: 'もういちど あそぶ',
+
+            // --- おじいさんのアナウンス（ゲーム進行） ---
+            preparing: 'いま準備しとるぞ、ちょっと待っておれ…',
+            ready: '準備はできたぞ、スタートを押してみぃ！',
+            rememberAmounts: 'さぁて、どうなることやら',
+            specialTornado: '🌪️ くらえ！わしの必殺、竜巻シャッフルじゃ！！',
+            specialWarp: '⚡ 見切れるかの？わしの奥義、閃光ワープじゃ！！',
+            pickPrompt: 'さあ、どの袋にするんじゃ？',
+
+            // --- おじいさんのアナウンス（アイテム） ---
+            itemPeekPrompt: '🔍 なんじゃ？それは…',
+            itemDoublePrompt: '✨ それは、まさか…！？',
+            itemPeekAlready: 'なにしとるんじゃ？',
+            itemPeekResult: '🔍 むむっ…！',
+            itemDoubleAlready: 'なにしとるんじゃ？',
+            itemDoubleResult: '✨ むむ…勝負に出たな！！',
+
+            // --- おじいさんのリアクション（袋を開けたとき） ---
+            revealPenalty: 'ほっほっほ！ハズレじゃ！',
+            revealJackpot: 'ぎゃあぁ！',
+            revealMid: 'むぐぐ…',
+            revealSmall: 'ほっほっほ！',
+
+            // --- 最終リザルト ---
+            resultGift: 'ほれ、わしからのお年玉を受け取るのじゃ！',
+            resultTitle: '最終スコア',
+            rankHigh: '👑 さすがわしの孫！新年から楽しませてもらったぞ！', // 30,000円以上
+            rankMid: '✨ 見事！大事に使うんじゃぞ！',       // 15,000円以上
+            rankLow: '😊 まだまだじゃのう…',         // 15,000円未満
+
+            // --- ポチ袋の表記 ---
+            envelopeFrontTitle: 'おとしだま',
+            envelopeBackPenalty: '⚠️ ざんねん…',
+            envelopeBackJackpot: '✨ 大あたり！ ✨',
+            envelopeBackNormal: 'はいってる おかね'
+        };
+        const formatText = (template, amount) => template.replaceAll('{amount}', amount.toLocaleString());
+
         // ==========================================
         // 1. ゲーム定数・状態管理
         // ==========================================
@@ -334,6 +385,14 @@
         const bgmToggleBtn = document.getElementById('bgm-toggle-btn');
         const bgmIconOn = document.getElementById('bgm-icon-on');
         const bgmIconOff = document.getElementById('bgm-icon-off');
+
+        // 初期UI文言を TEXTS から反映
+        document.getElementById('start-btn-label').textContent = TEXTS.loadingDealer;
+        document.getElementById('item-peek-label').textContent = TEXTS.itemPeekLabel;
+        document.getElementById('item-double-label').textContent = TEXTS.itemDoubleLabel;
+        messageArea.textContent = TEXTS.preparing;
+        nextBtn.textContent = TEXTS.nextButton;
+        restartBtn.textContent = TEXTS.restartButton;
 
         const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
         const shuffle = (arr) => {
@@ -1070,8 +1129,8 @@
         // 読み込みが終わったら（失敗しても）ゲームを始められるようにする
         function enableStart() {
             startBtn.disabled = false;
-            startBtn.textContent = 'ゲームスタート';
-            messageArea.textContent = 'スタートボタンを押してね';
+            startBtn.textContent = TEXTS.startButton;
+            messageArea.textContent = TEXTS.ready;
         }
 
         function onDealerError(e) {
@@ -1164,7 +1223,7 @@
             ctx.textAlign = 'center';
             ctx.shadowColor = 'rgba(0,0,0,0.4)';
             ctx.shadowBlur = 10;
-            ctx.fillText('おとしだま', 256, 230);
+            ctx.fillText(TEXTS.envelopeFrontTitle, 256, 230);
 
             // アイコン
             ctx.shadowBlur = 0;
@@ -1209,7 +1268,7 @@
             ctx.fillStyle = isPenalty ? '#f87171' : (isJackpot ? '#b91c1c' : '#b45309');
             ctx.font = '800 56px "Shippori Mincho", serif';
             ctx.textAlign = 'center';
-            ctx.fillText(isPenalty ? '⚠️ ざんねん…' : (isJackpot ? '✨ 大あたり！ ✨' : 'はいってる おかね'), 256, 125);
+            ctx.fillText(isPenalty ? TEXTS.envelopeBackPenalty : (isJackpot ? TEXTS.envelopeBackJackpot : TEXTS.envelopeBackNormal), 256, 125);
 
             // お札描画ヘルパー
             function drawBill(x, y, w, h, bgColor, borderColor, label) {
@@ -1343,7 +1402,7 @@
                     ctx.fillText(str, w / 2, y, w - 120);
                 };
                 ctx.textAlign = 'center';
-                text('最終スコア', 126, 72, '"Shippori Mincho", serif', '#7c2d12');
+                text(TEXTS.resultTitle, 126, 72, '"Shippori Mincho", serif', '#7c2d12');
                 text(`${score.toLocaleString()}円`, 325, 200, '"Cinzel", "Shippori Mincho", serif', '#c81e1e');
                 text(rankMessage, 458, 68, '"Shippori Mincho", sans-serif', '#7c2d12');
             });
@@ -1627,7 +1686,7 @@
             }
 
             gamePhase = 'showing';
-            messageArea.textContent = '金額をよくおぼえてね！';
+            messageArea.textContent = TEXTS.rememberAmounts;
             playFlipSound();
             await sleep(2200);
 
@@ -1646,7 +1705,7 @@
             if (useSpecial) {
                 const isTornado = Math.random() < 0.5;
                 if (isTornado) {
-                    messageArea.textContent = '🌪️ おじいちゃんの必殺！竜巻シャッフル！！';
+                    messageArea.textContent = TEXTS.specialTornado;
                     spawn3DConfetti(55);
                     playWinSound(true);
 
@@ -1668,7 +1727,7 @@
                     playShuffleSound();
                     await sleep(450);
                 } else {
-                    messageArea.textContent = '⚡ おじいちゃんの奥義！閃光ワープ！！';
+                    messageArea.textContent = TEXTS.specialWarp;
                     spawn3DConfetti(40);
                     playShuffleSound();
 
@@ -1727,14 +1786,14 @@
             gamePhase = 'picking';
             itemBar.classList.remove('hidden');
             updateItemUI();
-            messageArea.textContent = 'すきな ポチ袋を タップしてね！';
+            messageArea.textContent = TEXTS.pickPrompt;
         }
 
         async function useItemOnEnvelope(mesh) {
             if (activeItem === 'peek') {
                 if (peekUses <= 0) return;
                 if (mesh.userData.isPeeked) {
-                    messageArea.textContent = 'この袋はもう見えているよ！';
+                    messageArea.textContent = TEXTS.itemPeekAlready;
                     return;
                 }
                 peekUses--;
@@ -1743,11 +1802,11 @@
                 activeItem = null;
                 updateItemUI();
                 playFlipSound();
-                messageArea.textContent = `🔍 なかみは ${mesh.userData.amount.toLocaleString()}円！`;
+                messageArea.textContent = formatText(TEXTS.itemPeekResult, mesh.userData.amount);
             } else if (activeItem === 'double') {
                 if (doubleUses <= 0) return;
                 if (mesh.userData.isDoubled) {
-                    messageArea.textContent = 'この袋はもう2倍になっているよ！';
+                    messageArea.textContent = TEXTS.itemDoubleAlready;
                     return;
                 }
                 doubleUses--;
@@ -1763,7 +1822,7 @@
                 playWinSound(true);
                 activeItem = null;
                 updateItemUI();
-                messageArea.textContent = '✨ 倍プッシュ発動！この袋が2倍になった！';
+                messageArea.textContent = TEXTS.itemDoubleResult;
             }
         }
 
@@ -1799,15 +1858,18 @@
 
             if (isPenalty) {
                 playPenaltySound();
-                messageArea.textContent = `あちゃ〜！ ${amount.toLocaleString()}円 へっちゃった…！💸`;
+                messageArea.textContent = formatText(TEXTS.revealPenalty, amount);
             } else {
                 playWinSound(isJackpot);
                 if (isJackpot) {
                     spawn3DConfetti(80);
-                    messageArea.textContent = `すごい！ ${amount.toLocaleString()}円 ゲット！！🎉`;
+                    messageArea.textContent = formatText(TEXTS.revealJackpot, amount);
+                } else if (amount >= 1000) {
+                    spawn3DConfetti(20);
+                    messageArea.textContent = formatText(TEXTS.revealMid, amount);
                 } else {
                     spawn3DConfetti(20);
-                    messageArea.textContent = `${amount.toLocaleString()}円 ゲット！`;
+                    messageArea.textContent = formatText(TEXTS.revealSmall, amount);
                 }
             }
 
@@ -1824,7 +1886,7 @@
             });
 
             await sleep(500);
-            nextBtn.textContent = currentRound >= TOTAL_ROUNDS ? 'けっかを みる ▶' : 'つぎへ すすむ ▶';
+            nextBtn.textContent = currentRound >= TOTAL_ROUNDS ? TEXTS.resultButton : TEXTS.nextButton;
             nextBtn.classList.remove('hidden');
         }
 
@@ -1833,24 +1895,24 @@
             nextBtn.classList.add('hidden');
             itemBar.classList.add('hidden');
 
-            let rankMessage = '😊 おつかれさま！ また あそんでね！';
+            let rankMessage = TEXTS.rankLow;
             let confetti = 0;
             if (totalScore >= 30000) {
-                rankMessage = '👑 おとしだま大王！ すごすぎる〜！';
+                rankMessage = TEXTS.rankHigh;
                 confetti = 100;
             } else if (totalScore >= 15000) {
-                rankMessage = '✨ だいしょうり！ いっぱい もらえたね！';
+                rankMessage = TEXTS.rankMid;
                 confetti = 60;
             }
 
             // 札に使う文字のフォントを先に読む（つながらないときは待ちすぎない）
             const fontReady = document.fonts
-                ? Promise.race([document.fonts.load('800 60px "Shippori Mincho"', `最終スコア円${rankMessage}`).catch(() => {}), sleep(1500)])
+                ? Promise.race([document.fonts.load('800 60px "Shippori Mincho"', `${TEXTS.resultTitle}円${rankMessage}`).catch(() => {}), sleep(1500)])
                 : null;
 
             // おじいちゃんがお年玉を差し出し、止まると同時に顔アップをはさむ
             gamePhase = 'result';
-            messageArea.textContent = 'おじいちゃんから お年玉だよ！';
+            messageArea.textContent = TEXTS.resultGift;
             giftEnvelope = createGiftEnvelope();
             scene.add(giftEnvelope);
             while (dealer && !dealer.holding) await sleep(16);
@@ -1899,8 +1961,8 @@
             activeItem = activeItem === 'peek' ? null : 'peek';
             updateItemUI();
             messageArea.textContent = activeItem === 'peek'
-                ? '🔍 のぞきたい ポチ袋を タップしてね！'
-                : 'すきな ポチ袋を タップしてね！';
+                ? TEXTS.itemPeekPrompt
+                : TEXTS.pickPrompt;
         });
 
         itemDoubleBtn.addEventListener('click', () => {
@@ -1908,8 +1970,8 @@
             activeItem = activeItem === 'double' ? null : 'double';
             updateItemUI();
             messageArea.textContent = activeItem === 'double'
-                ? '✨ 2倍にしたい ポチ袋を タップしてね！'
-                : 'すきな ポチ袋を タップしてね！';
+                ? TEXTS.itemDoublePrompt
+                : TEXTS.pickPrompt;
         });
 
         startBtn.addEventListener('click', () => {
