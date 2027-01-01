@@ -82,6 +82,7 @@
             visibility: visible;
         }
         body.title-mode #game-header,
+        body.title-mode #message-area,
         body.title-mode #bottom-hud {
             display: none;
         }
@@ -175,6 +176,40 @@
             border: 1px solid rgba(253, 224, 71, 0.25);
             box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
         }
+        /* おじいさんの頭上に表示する吹き出し */
+        #message-area {
+            position: fixed;
+            left: 50%;
+            top: 96px;
+            transform: translate(-50%, -100%);
+            max-width: min(90vw, 32rem);
+            z-index: 15;
+            background: #1c0c0c;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: 1px solid rgba(253, 224, 71, 0.45);
+        }
+        #message-area::before,
+        #message-area::after {
+            content: "";
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-style: solid;
+            pointer-events: none;
+        }
+        #message-area::before {
+            bottom: -10px;
+            border-width: 10px 9px 0 9px;
+            border-color: rgba(253, 224, 71, 0.45) transparent transparent transparent;
+        }
+        #message-area::after {
+            bottom: -8.5px;
+            border-width: 9px 8px 0 8px;
+            border-color: #1c0c0c transparent transparent transparent;
+        }
         .gold-text {
             background: linear-gradient(180deg, #fef9c3 0%, #facc15 60%, #d97706 100%);
             -webkit-background-clip: text;
@@ -252,7 +287,12 @@
             </button>
         </div>
 
-        <!-- 下部メッセージエリア＆アイテム＆次へボタン -->
+        <!-- おじいさんの頭上セリフ吹き出し -->
+        <div id="message-area" class="hud-pill rounded-2xl px-5 py-2.5 text-white/95 font-bold text-sm sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
+            いま準備しとるぞ、ちょっと待っておれ…
+        </div>
+
+        <!-- 下部アイテム＆次へボタン -->
         <div id="bottom-hud" class="flex flex-col items-center gap-3 w-full max-w-xl mx-auto mb-2">
             <!-- アイテムバー（選択フェーズで表示） -->
             <div id="item-bar" class="hidden interactive flex items-center justify-center gap-3">
@@ -266,9 +306,6 @@
                     <span id="item-double-label">倍プッシュ</span>
                     <span id="double-count" class="bg-yellow-400/25 border border-yellow-300/40 rounded-full px-2 py-0.5 text-[11px]">2</span>
                 </button>
-            </div>
-            <div id="message-area" class="hud-pill rounded-full px-6 py-2.5 text-white/95 font-bold text-sm sm:text-base text-center tracking-wide min-h-[44px] flex items-center justify-center">
-                いま準備しとるぞ、ちょっと待っておれ…
             </div>
             <button id="next-btn" class="hidden interactive btn-gold px-10 py-3 rounded-full text-base font-black tracking-wider cursor-pointer">
                 つぎへ すすむ ▶
@@ -369,6 +406,7 @@
 
         // DOM要素
         const container = document.getElementById('canvas-container');
+        const gameHeader = document.getElementById('game-header');
         const roundDisplay = document.getElementById('round-display');
         const scoreDisplay = document.getElementById('score-display');
         const messageArea = document.getElementById('message-area');
@@ -1521,6 +1559,7 @@
             const faceY = DEALER_SEAT_Y + DEALER_SCALE; // 正座したときの顔の高さ（モデルで約1m）
             dealerFacing = Math.atan2(camera.position.y - faceY, camera.position.z - DEALER_Z);
             alignBackground(window.innerWidth, window.innerHeight);
+            positionSpeechBubble();
         }
 
         // 画面に必ず収めたい範囲：おじいちゃんの上げた手、ポチ袋の列、選んだ袋を置く天板の手前
@@ -1535,9 +1574,9 @@
                 [0, CUSHION_TOP_Y + 1.55 * DEALER_SCALE, DEALER_Z]
             ].map(p => new THREE.Vector3(...p));
 
-            // 上のスコア表示と、下のボタン・メッセージを避けた範囲（-1〜1 の画面座標）
-            const top = 1 - 2 * (w < 640 ? 76 : 6) / h;
-            const bottom = -1 + 2 * 138 / h;
+            // 上のスコア表示・おじいさんの吹き出しと、下のボタンを避けた範囲（-1〜1 の画面座標）
+            const top = 1 - 2 * (w < 640 ? 124 : 84) / h;
+            const bottom = -1 + 2 * 96 / h;
 
             // 見下ろし角を保ったまま、全部が収まるところまで距離と中心を詰める
             const back = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
@@ -1572,6 +1611,29 @@
             const bgH = Math.max(w / BG_ASPECT, h, lineY / BG_FLOOR_LINE, (h - lineY) / (1 - BG_FLOOR_LINE));
             document.body.style.backgroundSize = `${bgH * BG_ASPECT}px ${bgH}px`;
             document.body.style.backgroundPosition = `50% ${lineY - bgH * BG_FLOOR_LINE}px`;
+        }
+
+        // --- おじいさんの頭上吹き出しの固定位置計算（カメラ・画面サイズ変更時のみ更新） ---
+        const bubbleAnchor = new THREE.Vector3();
+
+        function positionSpeechBubble() {
+            // おじいさんの定位置の頭上をカメラ投影して固定配置する（動きに追従させず読みやすくする）
+            bubbleAnchor.set(0, DEALER_SEAT_Y + 1.28 * DEALER_SCALE, DEALER_Z);
+            bubbleAnchor.project(camera);
+
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            let x = (bubbleAnchor.x * 0.5 + 0.5) * w;
+            let y = (-bubbleAnchor.y * 0.5 + 0.5) * h - 10;
+
+            const headerBottom = gameHeader ? gameHeader.getBoundingClientRect().bottom : 60;
+            const bh = messageArea.offsetHeight || 44;
+            const minY = headerBottom + bh + 10;
+            const maxY = h - 120;
+            y = Math.max(minY, Math.min(maxY, y));
+
+            messageArea.style.left = `${x}px`;
+            messageArea.style.top = `${y}px`;
         }
 
         // --- 顔アップのカットイン ---
@@ -1979,6 +2041,7 @@
             document.body.classList.remove('title-mode');
             stageGroup.visible = true;
             startScreen.classList.add('hidden');
+            requestAnimationFrame(positionSpeechBubble);
             currentRound = 1;
             totalScore = 0;
             peekUses = 2;
